@@ -43,6 +43,14 @@
     return null;
   }
 
+  // 큐티는 {k:'v19'}, 성경은 {v:19} 모양으로 타임스탬프를 준다 — 화면의 data-cue와 맞출 키로 바꾼다
+  function cueKey(cue) {
+    if (!cue) return null;
+    if (cue.k != null) return String(cue.k);
+    if (cue.v != null) return 'v' + cue.v;
+    return null;
+  }
+
   var PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.53.85l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 8 5.5Z"/></svg>';
   var PAUSE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.4"/><rect x="13.5" y="5" width="4" height="14" rx="1.4"/></svg>';
 
@@ -131,7 +139,7 @@
       var t = Math.min(Math.max(au.currentTime, b.start), b.end) - b.start;
       // 큐의 s/e는 파일 전체 기준 초
       var cue = findCue(state.cues, au.currentTime);
-      var key = cue ? cue.k : null;
+      var key = cueKey(cue);
       if (!force && key === state.lastCue) return;
       state.lastCue = key;
       if (typeof options.onCue === 'function') options.onCue(key, cue);
@@ -261,7 +269,7 @@
       play: function () { return au.play(); },
       isPlaying: function () { return !au.paused && active === api; },
       jumpTo: function (key) {
-        var cue = (state.cues || []).find(function (c) { return c.k === key; });
+        var cue = (state.cues || []).find(function (c) { return cueKey(c) === key; });
         if (!cue) return false;
         var wasPlaying = !au.paused && active === api;
         try { au.currentTime = Math.max(0, cue.s + 0.05); } catch (err) { return false; }
