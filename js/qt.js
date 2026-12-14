@@ -110,8 +110,8 @@
         '</div>' +
         '<div id="qtPlayer" style="margin-top:12px"></div>' +
         '<div class="spread" style="margin-top:12px">' +
-          '<button class="btn" id="qtDone" type="button">오늘 큐티 완료</button>' +
-          '<span class="tiny faint" id="qtDoneWho"></span>' +
+          '<button class="btn qt-done-btn" id="qtDone" type="button">오늘 큐티 완료</button>' +
+          '<span class="tiny faint qt-done-who" id="qtDoneWho"></span>' +
         '</div>' +
       '</div>' +
       '<div class="steps" id="qtSteps"></div>' +
@@ -135,7 +135,10 @@
       if (st.step === 0) paintReader();
     });
 
-    container.querySelector('#qtDone').addEventListener('click', toggleDone);
+    // 완료 버튼은 위 카드와 06 기도 맨 아래 두 곳에 있으므로 한 곳에서 받는다
+    container.addEventListener('click', function (event) {
+      if (event.target.closest('.qt-done-btn')) toggleDone();
+    });
     container.querySelector('#qtPrev').addEventListener('click', function () { setStep(st.step - 1); });
     container.querySelector('#qtNext').addEventListener('click', function () { setStep(st.step + 1); });
 
@@ -193,15 +196,20 @@
   }
 
   function paintDone() {
-    var btn = st.el.querySelector('#qtDone');
-    var who = st.el.querySelector('#qtDoneWho');
-    if (!btn) return;
+    if (!st.el) return;
     var done = amDone();
-    btn.textContent = done ? '✓ 오늘 큐티 완료' : '오늘 큐티 완료';
-    btn.className = 'btn' + (done ? ' done' : ' btn-primary');
     var total = CQ.state.members.length;
     var count = CQ.state.checks.filter(function (c) { return c.day === CQ.today() && c.qt_done; }).length;
-    who.textContent = total ? '함께 완료 ' + count + '/' + total + '명' : '';
+    // 위 카드와 06 기도 맨 아래 버튼이 늘 같은 상태·문구를 보여 준다
+    st.el.querySelectorAll('.qt-done-btn').forEach(function (btn) {
+      btn.textContent = done ? '✓ 오늘 큐티 완료' : '오늘 큐티 완료';
+      btn.classList.toggle('done', done);
+      btn.classList.toggle('btn-primary', !done);
+      btn.setAttribute('aria-pressed', done ? 'true' : 'false');
+    });
+    st.el.querySelectorAll('.qt-done-who').forEach(function (who) {
+      who.textContent = total ? '함께 완료 ' + count + '/' + total + '명' : '';
+    });
   }
 
   function paintSteps() {
@@ -269,12 +277,16 @@
       html += '<div class="reader-title"><span class="num">06</span>기도</div>';
       html += '<div class="prayer-text">' + proseHtml(d.prayer) + '</div>';
       html += '<div class="divider"></div>' +
-        '<button class="btn btn-primary btn-block" id="qtFinish" type="button">' +
-        (amDone() ? '✓ 오늘 큐티 마쳤어요' : '이 기도로 오늘 큐티 마치기') + '</button>';
+        '<div class="spread qt-done-end">' +
+          '<button class="btn qt-done-btn" id="qtFinish" type="button">오늘 큐티 완료</button>' +
+          '<span class="tiny faint qt-done-who"></span>' +
+        '</div>' +
+        '<p class="tiny faint" style="margin-top:8px">오늘 큐티를 다 마치셨으면 여기서 완료를 눌러 주세요.</p>';
     }
 
     host.innerHTML = html;
     wireReader(host);
+    paintDone(); // 기도 단계 맨 아래 완료 버튼도 본문을 그린 뒤에 상태를 맞춘다
     // 재생 중이면 현재 위치의 문장을 다시 칠한다
     if (st.player && st.player.isPlaying()) {
       highlight(st.lastCueKey || null, true);
@@ -437,13 +449,6 @@
         if (st.player) st.player.jumpTo(el.dataset.jump);
       });
     });
-    var finish = host.querySelector('#qtFinish');
-    if (finish) {
-      finish.addEventListener('click', function () {
-        if (!amDone()) toggleDone();
-        else CQ.toast('오늘 큐티를 이미 마쳤어요');
-      });
-    }
   }
 
   /* ---------------------------------------------------------------- 완료 */
@@ -459,7 +464,6 @@
       await CQ.refresh();
       CQ.toast(next ? '오늘 큐티 완료! 함께 기도할게요 🙏' : '완료를 취소했어요');
       paintDone();
-      if (st.step === 5) paintReader();
     } catch (err) {
       CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
     }
