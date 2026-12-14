@@ -38,7 +38,8 @@
       var qtDays = 0;
       var todayRow = null;
       rows.forEach(function (r) {
-        chapters += bitCount(r.read_mask || 0);
+        // 가정예배 5장(read_mask 비트) + '오늘 따로 읽은 성경'(extra_chapters)을 함께 센다
+        chapters += bitCount(r.read_mask || 0) + (Number(r.extra_chapters) || 0);
         if (r.worship_done) worship++;
         if (r.qt_done) qtDays++;
         if (r.day === today) todayRow = r;
@@ -52,7 +53,7 @@
         isMe: m.id === me(),
         days: days.map(function (d) {
           var row = rows.find(function (r) { return r.day === d; });
-          return row && (row.qt_done || (row.read_mask || 0) || row.worship_done) ? row : null;
+          return row && (row.qt_done || (row.read_mask || 0) || Number(row.extra_chapters) || row.worship_done) ? row : null;
         })
       };
     }).sort(function (a, b) {

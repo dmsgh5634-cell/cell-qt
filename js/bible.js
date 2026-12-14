@@ -26,7 +26,7 @@
   function me() { return CQ.state.me; }
   function checkRow() {
     return CQ.state.checkFor(me(), st.date) || {
-      member_id: me(), day: st.date, qt_done: false, read_mask: 0, worship_done: false
+      member_id: me(), day: st.date, qt_done: false, read_mask: 0, worship_done: false, extra_chapters: 0
     };
   }
   function isRead(i) { return Boolean((checkRow().read_mask >> i) & 1); }
@@ -36,6 +36,35 @@
     for (var i = 0; i < 5; i++) if ((mask >> i) & 1) n++;
     return n;
   }
+
+  /* 오늘 따로 읽은 성경(+/-)
+     ------------------------------------------------------------------
+     누르면 화면 숫자가 먼저 바뀌고(extraTarget), 저장은 뒤따라갑니다.
+     저장이 끝나면 서버 값(extraRow().extra_chapters)을 그대로 바라봅니다.
+     저장에 실패하면 숫자는 저장된 값으로 돌아갑니다.
+     날짜는 화면에 뜬 성경 날짜(st.date)에 붙이되, 그 날짜가 이번 주 밖이면
+     (월요일 새벽처럼 아직 오늘 자료가 없을 때) 오늘 날짜에 붙입니다.
+     그래야 나눔 탭 주간 현황에서 빠지지 않습니다. */
+  var extraTarget = null;      // 저장을 기다리는 표시값. null이면 서버 값을 그대로 보여 준다
+  var extraSaving = false;
+  var extraWarned = false;
+
+  function extraDay() {
+    var ws = CQ.state.weekStart;
+    var we = CQ.weekEndOf(ws);
+    return (st.date && st.date >= ws && st.date <= we) ? st.date : CQ.today();
+  }
+  function extraRow() {
+    var day = extraDay();
+    return CQ.state.checkFor(me(), day) || {
+      member_id: me(), day: day, qt_done: false, read_mask: 0, worship_done: false, extra_chapters: 0
+    };
+  }
+  function serverExtra() { return Number(extraRow().extra_chapters) || 0; }
+  function extraCount() { return extraTarget === null ? serverExtra() : extraTarget; }
+  // 가정예배 5장 진도는 화면에 뜬 날짜의 것 — 날짜가 다르면 합계에서 빼고 따로 읽은 장만 센다
+  function planReadCount() { return st.date === extraDay() ? readCount() : 0; }
+  function totalCount() { return planReadCount() + extraCount(); }
 
   async function loadData() {
     if (st.loading) return;
@@ -61,6 +90,7 @@
         } catch (err) { entry = null; }
       }
       if (!entry) throw new Error('성경 본문을 찾지 못했어요');
+      extraTarget = null;                      // 날짜·자료가 새로 잡히면 서버 값부터 다시 본다
       st.data = entry;
       st.idx = 0;
       st.cues = null;
@@ -98,6 +128,18 @@
           '<button class="btn btn-sm" id="bbWorship" type="button" role="switch" aria-checked="false">' +
             '함께 드렸어요</button>' +
         '</div>' +
+        '<div class="divider"></div>' +
+        '<div class="spread">' +
+          '<div style="min-width:0">' +
+            '<div class="tiny muted">오늘 따로 읽은 성경</div>' +
+            '<div class="tiny faint" id="bbExtraHint">가정예배 5장과 따로 더 읽은 장</div>' +
+          '</div>' +
+          '<div class="stepper">' +
+            '<button class="step-btn" id="bbExtraMinus" type="button" aria-label="따로 읽은 장 줄이기">−</button>' +
+            '<span class="step-val" id="bbExtraVal">0장</span>' +
+            '<button class="step-btn" id="bbExtraPlus" type="button" aria-label="따로 읽은 장 늘리기">+</button>' +
+          '</div>' +
+        '</div>' +
       '</div>' +
       '<div class="card" style="padding:12px 10px 8px">' +
         '<div class="bible-chips" id="bbChips"></div>' +
@@ -126,6 +168,8 @@
     });
 
     container.querySelector('#bbWorship').addEventListener('click', toggleWorship);
+    container.querySelector('#bbExtraMinus').addEventListener('click', function () { bumpExtra(-1); });
+    container.querySelector('#bbExtraPlus').addEventListener('click', function () { bumpExtra(1); });
 
     paint();
   }
@@ -159,7 +203,30 @@
     st.el.querySelector('#bbStale').classList.toggle('hidden', st.date === CQ.today());
     paintChips();
     paintWorship();
+    paintExtra();
     paintBody();
+  }
+
+  function paintExtra() {
+    if (!st.el) return;
+    var val = st.el.querySelector('#bbExtraVal');
+    if (!val) return;
+    var n = extraCount();
+    val.textContent = n + '장';
+    val.classList.toggle('on', n > 0);
+    var minus = st.el.querySelector('#bbExtraMinus');
+    var plus = st.el.querySelector('#bbExtraPlus');
+    if (minus) minus.disabled = n <= 0;
+    if (plus) plus.disabled = n >= 150;
+    var hint = st.el.querySelector('#bbExtraHint');
+    if (hint) {
+      var total = (st.data && st.data.chapters ? st.data.chapters.length : 5);
+      hint.textContent = n > 0
+        ? (st.date === extraDay()
+            ? '오늘 성경 ' + planReadCount() + '/' + total + ' + 따로 ' + n + ' = 총 ' + totalCount() + '장'
+            : '따로 ' + n + '장 · 오늘 합계 ' + totalCount() + '장')
+        : '가정예배 ' + total + '장과 따로 더 읽은 장';
+    }
   }
 
   function paintChips() {
@@ -173,8 +240,13 @@
         CQ.esc(ch.book + ' ' + ch.chapter) + '</button>';
     }).join('');
     var progress = st.el.querySelector('#bbProgress');
-    progress.textContent = readCount() + '/' + chapters.length + '장';
-    progress.classList.toggle('on', readCount() >= chapters.length);
+    var extra = extraCount();
+    progress.textContent = extra > 0
+      ? '총 ' + totalCount() + '장'
+      : readCount() + '/' + chapters.length + '장';
+    progress.title = '오늘 성경 ' + readCount() + '/' + chapters.length + '장' +
+      (extra > 0 ? ' + 따로 ' + extra + '장' : '');
+    progress.classList.toggle('on', totalCount() >= chapters.length);
   }
 
   function paintWorship() {
@@ -290,11 +362,70 @@
 
   async function saveRow(patch) {
     var row = Object.assign({
-      member_id: me(), day: st.date, qt_done: false, read_mask: 0, worship_done: false
+      member_id: me(), day: st.date, qt_done: false, read_mask: 0, worship_done: false, extra_chapters: 0
     }, checkRow(), patch);
     await CQ.DB.saveCheck(row);
     await CQ.refresh();
     return row;
+  }
+
+  /* − / + : 먼저 화면에 반영하고 저장은 이어서 (연타해도 값이 사라지지 않게 한 줄로 세운다) */
+  async function saveExtra(value) {
+    var day = extraDay();
+    var row = Object.assign({
+      member_id: me(), day: day, qt_done: false, read_mask: 0, worship_done: false, extra_chapters: 0
+    }, CQ.state.checkFor(me(), day) || {}, { extra_chapters: value });
+    await CQ.DB.saveCheck(row);
+    await CQ.refresh();
+    return row;
+  }
+
+  function bumpExtra(delta) {
+    if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    if (CQ.DB.supportsExtra && !CQ.DB.supportsExtra()) {
+      if (!extraWarned) {
+        extraWarned = true;
+        CQ.toast('따로 읽은 장수는 Supabase에 칸을 만들면 저장돼요');
+      }
+      return;
+    }
+    var base = extraCount();
+    var next = Math.max(0, Math.min(150, base + delta));
+    if (next === base) return;
+    extraTarget = next;
+    paintExtra();
+    paintChips();
+    flushExtra();
+  }
+
+  async function flushExtra() {
+    if (extraSaving) return;
+    extraSaving = true;
+    try {
+      while (extraTarget !== null) {
+        var value = extraTarget;
+        try {
+          await saveExtra(value);
+        } catch (err) {
+          extraTarget = null;
+          paintExtra();
+          paintChips();
+          if (CQ.DB.supportsExtra && !CQ.DB.supportsExtra()) {
+            extraWarned = true;
+            CQ.toast('따로 읽은 장수는 칸이 없어 저장하지 못했어요');
+          } else {
+            CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
+          }
+          return;
+        }
+        // 저장하는 사이에 더 눌렀으면 그 값으로 한 번 더 저장한다
+        if (extraTarget === value) extraTarget = null;
+        paintExtra();
+        paintChips();
+      }
+    } finally {
+      extraSaving = false;
+    }
   }
 
   async function toggleChapter(i) {

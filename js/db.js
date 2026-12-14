@@ -27,6 +27,19 @@
   function nowIso() { return new Date().toISOString(); }
   function fail(message) { var err = new Error(message); err.friendly = true; throw err; }
 
+  /* daily_checks.extra_chapters (오늘 따로 읽은 장수)
+     ------------------------------------------------------------------
+     이 칸은 나중에 생긴 칸이라, Supabase에서 alter table을 아직 안 돌렸으면
+     서버가 42703(칸 없음)으로 되돌려 줍니다. 그때는 앱이 죽지 않고
+     '이 칸은 없는 셈'으로 조용히 넘어가고, 나머지 체크는 그대로 저장합니다. */
+  var extraOk = true;                       // false가 되면 extra_chapters 없이 주고받는다
+  function isMissingColumn(err, column) {
+    if (!err) return false;
+    var code = String(err.code || '');
+    var msg = String(err.detail || '') + ' ' + String(err.serverMessage || '') + ' ' + String(err.message || '');
+    return code === '42703' || (column && msg.indexOf(column) >= 0 && /does not exist|없/.test(msg));
+  }
+
   /* 모임 자료에는 악보 사진(base64, 수백 KB)이 들어갈 수 있습니다.
      화면이 30초마다 자료를 다시 받기 때문에, 통째로 매번 받으면 데이터를 많이 씁니다.
      그래서 updated_at만 먼저 물어보고 바뀐 게 없으면 갖고 있던 값을 그대로 씁니다. */
@@ -68,6 +81,9 @@
       console.warn('[cell-qt] REST', res.status, path, detail);
 
       var err = new Error('저장하지 못했어요 (' + res.status + ')');
+      err.status = res.status;
+      if (info && info.code) err.code = info.code;
+      if (info && info.message) err.serverMessage = info.message;
       if (info && (info.code === 'PGRST205' || info.code === '42P01' || res.status === 404)) {
         err.message = 'Supabase에 표가 아직 없습니다';
         err.setup = true;
@@ -109,16 +125,47 @@
       await rq('/members?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
     },
     checks: async function (weekStart, weekEnd) {
-      var rows = await rq('/daily_checks?select=member_id,day,qt_done,read_mask,worship_done' +
-        '&day=gte.' + weekStart + '&day=lte.' + weekEnd + '&order=day.asc');
-      return rows || [];
+      var tail = '&day=gte.' + weekStart + '&day=lte.' + weekEnd + '&order=day.asc';
+      var rows;
+      if (extraOk) {
+        try {
+          rows = await rq('/daily_checks?select=member_id,day,qt_done,read_mask,worship_done,extra_chapters' + tail);
+        } catch (err) {
+          if (!isMissingColumn(err, 'extra_chapters')) throw err;
+          extraOk = false;                 // 아직 alter table 전 — 이 칸 없이 계속 간다
+        }
+      }
+      if (!extraOk || !rows) {
+        rows = await rq('/daily_checks?select=member_id,day,qt_done,read_mask,worship_done' + tail);
+      }
+      return (rows || []).map(function (r) {
+        r.extra_chapters = Number(r.extra_chapters) || 0;
+        return r;
+      });
     },
     saveCheck: async function (row) {
-      await rq('/daily_checks?on_conflict=member_id,day', {
-        method: 'POST',
-        body: [row],
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
-      });
+      async function put(body) {
+        await rq('/daily_checks?on_conflict=member_id,day', {
+          method: 'POST',
+          body: [body],
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
+        });
+      }
+      if (!extraOk) {
+        var plain = Object.assign({}, row);
+        delete plain.extra_chapters;
+        await put(plain);
+        return row;
+      }
+      try {
+        await put(row);
+      } catch (err) {
+        if (!isMissingColumn(err, 'extra_chapters')) throw err;
+        extraOk = false;
+        var rest = Object.assign({}, row);
+        delete rest.extra_chapters;
+        await put(rest);                       // 나머지 체크는 저장하고, 장수만 못 남긴다
+      }
       return row;
     },
     prayers: async function (limit) {
@@ -218,6 +265,8 @@
     checks: async function (weekStart, weekEnd) {
       return readList(K.checks).filter(function (c) {
         return c.day >= weekStart && c.day <= weekEnd;
+      }).map(function (c) {
+        return Object.assign({}, c, { extra_chapters: Number(c.extra_chapters) || 0 });
       });
     },
     saveCheck: async function (row) {
@@ -358,6 +407,9 @@
     setAmen: function (prayerId, memberId, on) { return impl.setAmen(prayerId, memberId, on); },
     meeting: function (weekStart) { return impl.meeting(weekStart); },
     saveMeeting: function (weekStart, data) { return impl.saveMeeting(weekStart, data); },
+
+    // '오늘 따로 읽은 장수' 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsExtra: function () { return extraOk; },
 
     onChange: function (cb) { listeners.push(cb); },
 

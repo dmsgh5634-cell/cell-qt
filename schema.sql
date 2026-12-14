@@ -47,12 +47,19 @@ create table if not exists public.daily_checks (
   qt_done       boolean not null default false,
   -- 하루 5장을 비트로: 1번째 장 = 1, 2번째 = 2, 3번째 = 4, 4번째 = 8, 5번째 = 16
   read_mask     integer not null default 0 check (read_mask between 0 and 31),
+  -- '오늘 따로 읽은 성경' 장수 — 가정예배 5장과 별도로 더 읽은 장 (0~150)
+  extra_chapters integer not null default 0 check (extra_chapters between 0 and 150),
   worship_done  boolean not null default false,
   updated_at    timestamptz not null default now(),
   primary key (member_id, day)
 );
 
 create index if not exists daily_checks_day_idx on public.daily_checks (day);
+
+-- 이미 표를 만들어 둔 프로젝트에도 안전하게 칸을 더한다 (2026-12-15)
+alter table public.daily_checks
+  add column if not exists extra_chapters integer not null default 0
+  check (extra_chapters between 0 and 150);
 
 -- ------------------------------------------------------------ 나눔 피드
 create table if not exists public.prayers (
