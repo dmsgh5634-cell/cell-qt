@@ -30,6 +30,9 @@ jobs:
         run: python3 scripts/check_data.py --days 1
 
       - uses: actions/configure-pages@v5
+        with:
+          # 저장소 Settings에서 Pages를 아직 켜지 않았더라도 첫 배포에서 자동으로 켭니다
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
