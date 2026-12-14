@@ -152,6 +152,7 @@
       setStep(Number(btn.dataset.i));
     });
 
+    paintSteps();   // 자료를 불러오기 전에도 스텝 바가 맨 위에 바로 보이게
     paint();
   }
 
