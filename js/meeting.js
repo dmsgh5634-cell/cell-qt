@@ -6,7 +6,63 @@
   'use strict';
 
   var cfg = window.CELL_CONFIG || {};
-  var st = { el: null, expanded: {} };
+  var st = { el: null, expanded: {}, viewer: null };
+
+  /* 악보 사진 ------------------------------------------------------------
+     사진은 폰에서 고르면 Canvas로 줄여서 data:image/jpeg;base64 문자열로 저장합니다.
+     저장된 값은 화면에 넣기 전에 반드시 아래 모양인지 확인합니다(이상한 주소가
+     <img src>로 들어가지 않도록). songs는 jsonb라 schema.sql은 그대로입니다. */
+  var SHEET_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+  var SHEET_MAX = 1400;      // 긴 쪽 최대 길이(px)
+  var SHEET_Q = 0.82;        // JPEG 품질
+  var SHEET_BIG = 1200000;   // 이보다 길면 한 번 더 줄입니다(글자 수 기준 ≈ 0.9MB)
+
+  function sheetUrl(song) {
+    var s = String((song && song.sheet) || '');
+    return SHEET_RE.test(s) ? s : '';
+  }
+
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { resolve({ img: img, url: url }); };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('사진을 읽지 못했어요. 다른 사진으로 해 보세요'));
+      };
+      img.src = url;
+    });
+  }
+
+  function drawScaled(img, maxDim, quality) {
+    var w = img.naturalWidth || img.width || 1;
+    var h = img.naturalHeight || img.height || 1;
+    var scale = Math.min(1, maxDim / Math.max(w, h));
+    var cw = Math.max(1, Math.round(w * scale));
+    var ch = Math.max(1, Math.round(h * scale));
+    var canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';   // 투명 PNG를 JPEG로 바꿀 때 검게 죽지 않게
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(img, 0, 0, cw, ch);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  // 사진 → 가볍게 줄인 data:image/jpeg;base64
+  async function shrinkSheet(file) {
+    var loaded = await loadImage(file);
+    try {
+      var out = drawScaled(loaded.img, SHEET_MAX, SHEET_Q);
+      if (out.length > SHEET_BIG) out = drawScaled(loaded.img, 1100, 0.72);
+      if (!SHEET_RE.test(out)) throw new Error('사진을 바꾸지 못했어요');
+      return out;
+    } finally {
+      URL.revokeObjectURL(loaded.url);
+    }
+  }
 
   function meeting() {
     var row = CQ.state.meeting;
@@ -91,6 +147,7 @@
         '<h2 class="card-title" style="margin:2px 0 0">이번 주 찬양 ' + m.songs.length + '곡</h2></div></div>';
       m.songs.forEach(function (song, i) {
         var open = Boolean(st.expanded[i]);
+        var sheet = sheetUrl(song);
         songsHtml += '<div class="song">' +
           '<div class="song-head">' +
             '<span class="song-num">' + (i + 1) + '</span>' +
@@ -99,10 +156,16 @@
               (song.key ? '<div class="tiny faint" style="margin-top:2px">' + CQ.esc(song.key) + '</div>' : '') +
             '</div>' +
           '</div>' +
+          (sheet
+            ? '<button class="sheet-card" type="button" data-sheet-view="' + i + '" aria-label="악보 크게 보기">' +
+                '<img src="' + sheet + '" alt="' + CQ.esc(String(song.title || '찬양') + ' 악보') + '" loading="lazy">' +
+                '<span class="sheet-zoom">🔍 탭해서 크게 보기</span>' +
+              '</button>'
+            : '') +
           (song.lyrics
             ? '<div class="lyrics' + (open ? '' : ' clamped') + '">' + CQ.esc(song.lyrics) + '</div>' +
               '<button class="more-btn" type="button" data-more="' + i + '">' + (open ? '접기' : '가사 전체 보기') + '</button>'
-            : '<p class="tiny faint" style="margin:8px 0 0">가사는 편집에서 붙여 넣을 수 있어요</p>') +
+            : (sheet ? '' : '<p class="tiny faint" style="margin:8px 0 0">가사는 편집에서 붙여 넣을 수 있어요</p>')) +
           '<div style="margin-top:10px"><a class="btn btn-sm" href="' + CQ.esc(ytUrl(song)) + '" target="_blank" rel="noopener noreferrer">▶ 유튜브에서 듣기</a></div>' +
           '</div>';
       });
@@ -112,6 +175,12 @@
           var i = btn.dataset.more;
           st.expanded[i] = !st.expanded[i];
           paint();
+        });
+      });
+      st.el.querySelectorAll('[data-sheet-view]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var song = m.songs[Number(btn.dataset.sheetView)];
+          openSheetView(sheetUrl(song), song && song.title);
         });
       });
     }
@@ -124,13 +193,55 @@
       '<span class="tiny muted">찬양 → 말씀 읽기 → 나눔 질문 → 함께 기도. 편집한 내용은 구역원 모두에게 바로 보입니다' + updated + '.</span></div>';
   }
 
+  /* ------------------------------------------------------ 악보 크게 보기 */
+  function onViewerKey(event) {
+    if (event.key === 'Escape') closeSheetView();
+  }
+
+  function closeSheetView() {
+    if (st.viewer && st.viewer.parentNode) st.viewer.parentNode.removeChild(st.viewer);
+    st.viewer = null;
+    document.body.classList.remove('sheet-open');
+    document.removeEventListener('keydown', onViewerKey);
+  }
+
+  // 악보 사진을 화면 가득 띄웁니다. ✕ , 바깥(어두운 곳), Esc 로 닫힙니다.
+  function openSheetView(src, title) {
+    if (!SHEET_RE.test(String(src || ''))) return;
+    closeSheetView();
+
+    var wrap = document.createElement('div');
+    wrap.className = 'sheet-view';
+    wrap.id = 'sheetView';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-label', '악보 크게 보기');
+    wrap.innerHTML =
+      '<button class="sheet-view-close" type="button" aria-label="닫기">✕</button>' +
+      '<div class="sheet-view-scroll">' +
+        '<img src="' + src + '" alt="' + CQ.esc(String(title || '찬양') + ' 악보') + '">' +
+      '</div>';
+    document.body.appendChild(wrap);
+    document.body.classList.add('sheet-open');
+    st.viewer = wrap;
+
+    wrap.querySelector('.sheet-view-close').addEventListener('click', closeSheetView);
+    wrap.addEventListener('click', function (event) {
+      // 사진(또는 사진이 든 스크롤 영역 바깥)을 누르면 닫습니다. 사진 자체를 누를 때는 그대로 둡니다.
+      if (event.target === wrap || event.target.classList.contains('sheet-view-scroll')) closeSheetView();
+    });
+    document.addEventListener('keydown', onViewerKey);
+    var closeBtn = wrap.querySelector('.sheet-view-close');
+    if (closeBtn) closeBtn.focus();
+  }
+
   /* ---------------------------------------------------------------- 편집 */
   function openEditor() {
     var m = meeting();
     var questions = (m.questions || []).slice();
     while (questions.length < 3) questions.push('');
     var songs = (m.songs || []).slice();
-    while (songs.length < 2) songs.push({ title: '', lyrics: '', youtube: '' });
+    while (songs.length < 2) songs.push({ title: '', lyrics: '', youtube: '', sheet: '' });
 
     CQ.openSheet({
       title: '구역 모임 자료 수정',
@@ -174,13 +285,25 @@
 
         function drawSongs() {
           sBox.innerHTML = songs.map(function (s, i) {
+            var sheet = sheetUrl(s);
             return '<div style="border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px">' +
               '<div class="row" style="gap:6px;margin-bottom:6px">' +
                 '<input data-st="' + i + '" maxlength="80" value="' + CQ.esc(s.title || '') + '" placeholder="곡 제목">' +
                 '<button class="btn btn-ghost btn-sm" type="button" data-rms="' + i + '" aria-label="곡 삭제">✕</button>' +
               '</div>' +
               '<input data-su="' + i + '" maxlength="200" value="' + CQ.esc(s.youtube || '') + '" placeholder="유튜브 링크 (비우면 검색으로 연결)">' +
-              '<textarea data-sl="' + i + '" placeholder="가사" style="margin-top:6px;min-height:96px">' + CQ.esc(s.lyrics || '') + '</textarea>' +
+              '<textarea data-sl="' + i + '" placeholder="가사 (선택 — 악보 사진을 올리면 비워도 됩니다)" style="margin-top:6px;min-height:96px">' + CQ.esc(s.lyrics || '') + '</textarea>' +
+              '<div class="song-sheet-edit">' +
+                '<div class="row wrap" style="gap:6px">' +
+                  '<button class="btn btn-sm" type="button" data-sheet-pickbtn="' + i + '">📷 악보 사진 올리기</button>' +
+                  '<input class="sheet-input" type="file" accept="image/*" data-sheet-pick="' + i + '" aria-label="악보 사진 선택">' +
+                  (sheet ? '<button class="btn btn-sm btn-ghost" type="button" data-sheet-clear="' + i + '">삭제</button>' : '') +
+                  '<span class="tiny faint" data-sheet-note="' + i + '">' +
+                    (sheet ? '악보 사진 저장됨 · 탭해서 크게 볼 수 있어요' : '가사 없이 사진만 올려도 돼요') +
+                  '</span>' +
+                '</div>' +
+                (sheet ? '<div class="sheet-prev" data-sheet-prev="' + i + '"><img src="' + sheet + '" alt="악보 미리보기"></div>' : '') +
+              '</div>' +
               '</div>';
           }).join('');
           sBox.querySelectorAll('[data-st]').forEach(function (input) {
@@ -195,8 +318,44 @@
           sBox.querySelectorAll('[data-rms]').forEach(function (btn) {
             btn.addEventListener('click', function () {
               songs.splice(Number(btn.dataset.rms), 1);
-              if (!songs.length) songs.push({ title: '', lyrics: '', youtube: '' });
+              if (!songs.length) songs.push({ title: '', lyrics: '', youtube: '', sheet: '' });
               drawSongs();
+            });
+          });
+
+          // 📷 악보 사진 올리기 — 고른 사진을 줄여서 songs[i].sheet 에 담습니다
+          sBox.querySelectorAll('[data-sheet-pickbtn]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var input = sBox.querySelector('[data-sheet-pick="' + btn.dataset.sheetPickbtn + '"]');
+              if (input) input.click();
+            });
+          });
+          sBox.querySelectorAll('[data-sheet-pick]').forEach(function (input) {
+            input.addEventListener('change', async function () {
+              var i = Number(input.dataset.sheetPick);
+              var file = input.files && input.files[0];
+              if (!file) return;
+              if (!/^image\//.test(String(file.type || ''))) {
+                CQ.toast('사진 파일만 올릴 수 있어요');
+                return;
+              }
+              var note = sBox.querySelector('[data-sheet-note="' + i + '"]');
+              if (note) note.textContent = '사진 줄이는 중…';
+              try {
+                songs[i].sheet = await shrinkSheet(file);
+                drawSongs();
+                CQ.toast('악보 사진을 넣었어요 — 저장을 눌러 주세요');
+              } catch (err) {
+                if (note) note.textContent = '사진을 넣지 못했어요';
+                CQ.toast(err && err.message ? err.message : '사진을 넣지 못했어요');
+              }
+            });
+          });
+          sBox.querySelectorAll('[data-sheet-clear]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              songs[Number(btn.dataset.sheetClear)].sheet = '';
+              drawSongs();
+              CQ.toast('악보 사진을 뺐어요 — 저장을 눌러 주세요');
             });
           });
         }
@@ -209,7 +368,7 @@
           drawQs();
         });
         root.querySelector('#edAddSong').addEventListener('click', function () {
-          songs.push({ title: '', lyrics: '', youtube: '' });
+          songs.push({ title: '', lyrics: '', youtube: '', sheet: '' });
           drawSongs();
         });
         root.querySelector('#edCancel').addEventListener('click', function () { CQ.closeSheet(); });
@@ -223,9 +382,12 @@
               passage: root.querySelector('#edPassage').value.trim(),
               questions: questions.map(function (q) { return String(q || '').trim(); }).filter(Boolean),
               songs: songs.filter(function (s) {
-                return String((s.title || '') + (s.lyrics || '') + (s.youtube || '')).trim();
+                return String((s.title || '') + (s.lyrics || '') + (s.youtube || '') + sheetUrl(s)).trim();
               }).map(function (s) {
-                return { title: String(s.title || '').trim(), lyrics: String(s.lyrics || ''), youtube: String(s.youtube || '').trim() };
+                var song = { title: String(s.title || '').trim(), lyrics: String(s.lyrics || ''), youtube: String(s.youtube || '').trim() };
+                var sheet = sheetUrl(s);
+                if (sheet) song.sheet = sheet;   // 확인된 data:image/... 만 저장합니다
+                return song;
               }),
               updated_by: CQ.state.me
             });

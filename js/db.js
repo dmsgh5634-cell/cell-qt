@@ -27,6 +27,11 @@
   function nowIso() { return new Date().toISOString(); }
   function fail(message) { var err = new Error(message); err.friendly = true; throw err; }
 
+  /* 모임 자료에는 악보 사진(base64, 수백 KB)이 들어갈 수 있습니다.
+     화면이 30초마다 자료를 다시 받기 때문에, 통째로 매번 받으면 데이터를 많이 씁니다.
+     그래서 updated_at만 먼저 물어보고 바뀐 게 없으면 갖고 있던 값을 그대로 씁니다. */
+  var meetingCache = {};   // week_start → { stamp, row }
+
   /* ------------------------------------------------------------------ 원격 */
   function headers(extra) {
     // Supabase의 새 publishable 키(sb_publishable_…)는 apikey 헤더로만 보냅니다.
@@ -155,8 +160,21 @@
       }
     },
     meeting: async function (weekStart) {
+      var cached = meetingCache[weekStart];
+      if (cached) {
+        try {
+          var head = await rq('/cell_meeting?week_start=eq.' + weekStart + '&select=updated_at');
+          var stamp = head && head[0] ? head[0].updated_at : null;
+          if (stamp && stamp === cached.stamp) return cached.row;
+        } catch (err) {
+          // 바뀐 때만 확인하다가 실패하면(오프라인 등) 그냥 아래에서 통째로 받습니다
+        }
+      }
       var rows = await rq('/cell_meeting?week_start=eq.' + weekStart + '&select=*');
-      return rows && rows[0] ? rows[0] : null;
+      var row = rows && rows[0] ? rows[0] : null;
+      if (row) meetingCache[weekStart] = { stamp: row.updated_at, row: row };
+      else delete meetingCache[weekStart];
+      return row;
     },
     saveMeeting: async function (weekStart, data) {
       var rows = await rq('/cell_meeting?on_conflict=week_start&select=*', {
@@ -173,7 +191,9 @@
         },
         headers: { Prefer: 'resolution=merge-duplicates,return=representation' }
       });
-      return rows && rows[0];
+      var saved = rows && rows[0];
+      if (saved) meetingCache[weekStart] = { stamp: saved.updated_at, row: saved };
+      return saved;
     }
   };
 
