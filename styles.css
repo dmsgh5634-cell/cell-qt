@@ -724,44 +724,123 @@ h3.title-sm {
 .foot-nav { display: flex; gap: 8px; margin-top: 4px; }
 .foot-nav .btn { flex: 1; }
 
-/* ---------- 성경 ---------- */
-.bible-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
-.bible-chips::-webkit-scrollbar { display: none; }
-.bchip {
-  flex: none;
-  border: 1px solid var(--line);
+/* ---------- 성경 (읽은 장수 · 가정예배 기록) ---------- */
+.read-stepper {
+  display: grid;
+  grid-template-columns: 62px 1fr 62px;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 4px;
+}
+.read-btn {
+  height: 62px;
+  border-radius: 18px;
+  border: 1px solid var(--line-strong);
   background: var(--surface);
-  border-radius: 10px;
-  padding: 7px 11px;
-  font-size: 12.5px;
+  color: var(--ink);
+  font-size: 30px;
   font-weight: 700;
-  color: var(--ink-soft);
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.read-btn:active { transform: scale(0.94); background: var(--surface-2); }
+.read-btn:disabled { opacity: 0.32; pointer-events: none; }
+.read-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.read-num {
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: clamp(38px, 12vw, 46px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.read-num.on { color: var(--accent); }
+.read-num.on small { color: var(--accent); opacity: 0.75; }
+.read-num small {
+  font-family: var(--font-read);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  margin-left: 3px;
+  vertical-align: 6px;
+  letter-spacing: 0;
+}
+.read-note {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin-top: 6px;
+  min-height: 18px;
+}
+
+.worship-big {
+  width: 100%;
   display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 14px 15px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+}
+.worship-big:active { transform: scale(0.99); }
+.worship-big:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.worship-ico { font-size: 17px; line-height: 1; flex: none; }
+.worship-label { flex: 1; min-width: 0; }
+.worship-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+.worship-big.on { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.worship-big.on .worship-box { background: var(--accent-ink); border-color: transparent; color: var(--accent); }
+.worship-big.on .worship-box::after { content: '✓'; }
+
+.wk-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
   gap: 5px;
 }
-.bchip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.bchip.read { color: var(--accent); }
-.bchip.read.on { color: var(--bg); }
-.bchip .tick { font-size: 10px; }
-
-.bible-body { margin-top: 4px; }
-.bible-verse {
-  font-size: 16.5px;
-  line-height: 1.85;
-  margin: 0 0 7px;
-  padding: 3px 6px;
-  border-radius: 8px;
+.wk-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 1px 7px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
-.bible-verse .vnum {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--gold);
-  font-weight: 600;
-  margin-right: 6px;
-  vertical-align: 2px;
-}
-.bible-verse.cue-active { background: var(--gold-soft); }
+.wk-cell .wd { font-size: 10px; color: var(--ink-faint); }
+.wk-cell .wn { font-family: var(--font-mono); font-size: 13px; font-weight: 700; line-height: 1.1; }
+.wk-cell .wnum { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-soft); line-height: 1.2; }
+.wk-cell .wmark { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.wk-cell .wmark.on { background: var(--terra); }
+.wk-cell.today .wd, .wk-cell.today .wn { color: var(--accent); }
+.wk-cell.sel { border-color: var(--accent); background: var(--accent-soft); }
+.wk-cell.sel .wnum { color: var(--accent); font-weight: 700; }
+.wk-cell.future { opacity: 0.34; pointer-events: none; }
+.wk-cell:active { transform: scale(0.96); }
+.wk-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- 현황 ---------- */
 .week-strip {

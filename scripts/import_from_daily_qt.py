@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """`오늘의 큐티`(미니앱)에서 만든 하루치 자료를 이 앱의 정적 파일로 옮겨 온다.
 
-옮기는 것
+옮기는 것 (2026-12-15부터 큐티만 — 웹앱 성경 탭은 본문·음성 없는 '읽은 장수' 기록 화면)
   - 큐티 본문 JSON            -> data/qt/<날짜>.json   (절마다 현대어 `modern` 채움)
   - 큐티 음성 mp3             -> audio/qt-<날짜>.mp3
   - 큐티 단계·문장 타임스탬프    -> audio/qt-<날짜>.cues.json
-  - 성경 음성 mp3 (5장)        -> audio/bible-<날짜>-<n>.mp3
-  - 성경 절 타임스탬프          -> audio/bible-<날짜>.cues.json
 
-음성/타임스탬프는 이미 `generate_qt_audio.py`·`generate_bible_audio.py`가 만든 것을 그대로 쓴다.
+음성/타임스탬프는 이미 `generate_qt_audio.py`가 만든 것을 그대로 쓴다(성경 음성은 옮기지 않는다).
 (음성을 다시 만들지 않으므로 edge-tts·네트워크 없이도 몇 초 만에 끝난다.)
 
 사용법:
@@ -17,7 +15,7 @@
         --audio-src ../../../mini-apps/daily-qt/audio
 
   --qt-json   큐티 한 건의 JSON (미니앱 `qt_entry_<날짜>` 값을 파일로 받아 둔 것)
-  --audio-src 기존 오늘의 큐티 미니앱의 audio 폴더 (chapters.js·bible_audio.js 가 있는 곳)
+  --audio-src 기존 오늘의 큐티 미니앱의 audio 폴더 (chapters.js 가 있는 곳)
   --no-audio  음성은 옮기지 않고 본문만
 """
 import argparse
@@ -32,7 +30,6 @@ import urllib.request
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.dirname(os.path.dirname(BASE_DIR))          # 작업 공간 루트
 DATA_QT = os.path.join(BASE_DIR, "data", "qt")
-DATA_BIBLE = os.path.join(BASE_DIR, "data", "bible")
 AUDIO_DIR = os.path.join(BASE_DIR, "audio")
 PLAYX_RAW = "https://raw.githubusercontent.com/PLAYX1/playx-bible/main/books"
 
@@ -181,24 +178,6 @@ def copy_audio(date_str, src_dir, with_audio=True):
             f.write("\n")
         made["qt_cues"] = f"audio/qt-{date_str}.cues.json"
 
-    bible_audio_js = os.path.join(src_dir, "bible_audio.js")
-    if os.path.exists(bible_audio_js) and with_audio:
-        files = (read_js_object(bible_audio_js, "window.BIBLE_AUDIO_FILES") or {}).get(date_str, [])
-        cues = (read_js_object(bible_audio_js, "window.BIBLE_AUDIO_CUES") or {}).get(date_str, [])
-        copied = []
-        for name in files:
-            src = os.path.join(src_dir, name)
-            if not os.path.exists(src):
-                continue
-            new_name = name.replace(f"bible-{date_str}-", f"bible-{date_str}-")
-            shutil.copy2(src, os.path.join(AUDIO_DIR, new_name))
-            copied.append(new_name)
-        if copied:
-            payload = {"date": date_str, "files": copied, "cues": cues}
-            with open(os.path.join(AUDIO_DIR, f"bible-{date_str}.cues.json"), "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, indent=1)
-                f.write("\n")
-            made["bible_audio"] = copied
     return made
 
 
@@ -208,7 +187,6 @@ def main():
     ap.add_argument("--qt-json", help="큐티 한 건의 JSON 파일")
     ap.add_argument("--audio-src", default=os.path.join(WORK, "mini-apps", "daily-qt", "audio"))
     ap.add_argument("--no-audio", action="store_true")
-    ap.add_argument("--no-audio-bible", action="store_true")
     args = ap.parse_args()
 
     date_str = args.date
@@ -222,9 +200,6 @@ def main():
         update_qt_index()
 
     made = copy_audio(date_str, args.audio_src, with_audio=not args.no_audio)
-    if args.no_audio_bible and "bible_audio" in made:
-        for name in made.pop("bible_audio"):
-            os.remove(os.path.join(AUDIO_DIR, name))
     log("음성: " + json.dumps(made, ensure_ascii=False))
 
 
