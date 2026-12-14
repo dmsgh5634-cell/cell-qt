@@ -7,7 +7,7 @@
    없을 때만 캐시로 대신한다.
    ========================================================================== */
 
-var VERSION = 'cell-qt-v3';
+var VERSION = 'cell-qt-v4';
 var SHELL = [
   './',
   './index.html',
@@ -71,14 +71,23 @@ function fetchWithTimeout(request, ms, init) {
   });
 }
 
+var MEDIA_RE = /\.(mp3|m4a|aac|wav|ogg|oga|mp4|m4v|webm)$/i;
+
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   if (request.method !== 'GET') return;
 
   var url = new URL(request.url);
   if (url.origin !== self.location.origin) return;          // 폰트 등 외부 자원은 그대로
-  if (url.pathname.indexOf('/audio/') >= 0) return;        // 음성은 브라우저가 직접(구간 요청 유지)
+
+  /* 음성·영상은 서비스 워커가 아예 손대지 않는다.
+     iOS Safari는 <audio>를 'Range: bytes=...' 요청 + 206 응답으로 조금씩 받아 재생한다.
+     서비스 워커가 그 요청을 가로채면 구간 요청이 깨져 재생이 중간에 멈춘다.
+     그래서 주소(/audio/), 확장자, Range 헤더, 요청 종류 중 하나라도 걸리면 그냥 통과시킨다. */
+  if (url.pathname.indexOf('/audio/') >= 0) return;
+  if (MEDIA_RE.test(url.pathname)) return;
   if (request.headers.has('range')) return;
+  if (request.destination === 'audio' || request.destination === 'video') return;
 
   // 화면 이동도 서버에 먼저 물어보고, 느리거나 끊겼을 때만 캐시로 연다
   if (request.mode === 'navigate') {

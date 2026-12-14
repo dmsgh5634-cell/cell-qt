@@ -255,6 +255,9 @@
       src: src,
       bounds: null,
       cues: cues,
+      // 아이폰 Safari는 mp3 길이를 어림잡아 6:01처럼 짧게 보여 줄 때가 있다 —
+      // 자막 타임스탬프의 마지막 끝을 실제 길이로 알려 준다
+      duration: cues.length ? cues[cues.length - 1].e : 0,
       resumeKey: 'bible-' + st.date + '-' + st.idx,
       note: (ch ? ch.book + ' ' + ch.chapter + '장' : '') + ' · 글씨를 눌러 그 절부터 들을 수 있어요'
     });
