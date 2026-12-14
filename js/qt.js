@@ -452,9 +452,12 @@
   }
 
   /* ---------------------------------------------------------------- 완료 */
+  var saving = false;
   async function toggleDone() {
+    if (saving) return;
     var me = memberId();
     if (!me) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    saving = true;
     var day = CQ.today();
     var row = CQ.state.checkFor(me, day) || { member_id: me, day: day, qt_done: false, read_mask: 0, worship_done: false };
     var next = !row.qt_done;
@@ -466,6 +469,8 @@
       paintDone();
     } catch (err) {
       CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
+    } finally {
+      saving = false;
     }
   }
 
