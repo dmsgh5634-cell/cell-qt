@@ -315,7 +315,10 @@
     CQ.DB.onChange(function () { CQ.refresh(); });
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register('sw.js').catch(function (err) {
+      // updateViaCache: 'none' — sw.js 자체를 브라우저 캐시에서 읽지 않고 늘 새로 확인한다
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        if (reg && reg.update) reg.update().catch(function () { /* skip */ });
+      }).catch(function (err) {
         console.warn('[cell-qt] service worker', err);
       });
     }

@@ -97,8 +97,16 @@
   function render(container) {
     st.el = container;
     container.innerHTML =
+      // 스텝 바는 큐티 탭 맨 위에 둔다 (01 말씀 … 06 기도)
+      '<div class="steps" id="qtSteps"></div>' +
       '<div class="card qt-head">' +
-        '<div class="kicker" id="qtDate">불러오는 중…</div>' +
+        '<div class="qt-meta">' +
+          '<span class="kicker" id="qtDate">불러오는 중…</span>' +
+          '<span class="qt-done-line">' +
+            '<span class="chip on hidden" id="qtDoneBadge">✓ 오늘 큐티 완료</span>' +
+            '<span class="tiny faint" id="qtDoneWho"></span>' +
+          '</span>' +
+        '</div>' +
         '<h2 class="title" id="qtTitle">&nbsp;</h2>' +
         '<div class="qt-tools">' +
           '<div class="seg" id="qtTrans">' +
@@ -108,17 +116,9 @@
           '<span class="chip" id="qtRef">–</span>' +
           '<span class="chip gold hidden" id="qtStale">최근 자료</span>' +
         '</div>' +
+        // 위 카드는 플레이어에서 깔끔하게 끝난다 — 완료 버튼·안내 줄은 06 기도 맨 아래에만 둔다
         '<div id="qtPlayer" style="margin-top:12px"></div>' +
-        // 위 카드에는 상태 표시만 둔다 — 완료/취소는 06 기도 맨 아래 버튼에서만 한다
-        '<div class="spread qt-done-state" style="margin-top:12px">' +
-          '<span class="row wrap" style="gap:8px">' +
-            '<span class="chip on hidden" id="qtDoneBadge">✓ 오늘 큐티 완료</span>' +
-            '<span class="tiny faint" id="qtDoneHint">완료는 06 기도 맨 아래에서</span>' +
-          '</span>' +
-          '<span class="tiny faint qt-done-who" id="qtDoneWho"></span>' +
-        '</div>' +
       '</div>' +
-      '<div class="steps" id="qtSteps"></div>' +
       '<div class="card reader" id="qtReader"></div>' +
       '<div class="foot-nav">' +
         '<button class="btn" id="qtPrev" type="button">← 이전</button>' +
@@ -179,7 +179,7 @@
       var retry = st.el.querySelector('#qtRetry');
       if (retry) retry.addEventListener('click', loadData);
       st.el.querySelector('#qtPlayer').classList.add('hidden');
-      var noState = st.el.querySelector('.qt-done-state');
+      var noState = st.el.querySelector('.qt-done-line');
       if (noState) noState.classList.add('hidden');
       return;
     }
@@ -213,13 +213,19 @@
       btn.classList.toggle('btn-primary', !done);
       btn.setAttribute('aria-pressed', done ? 'true' : 'false');
     });
-    // 위 카드는 누를 수 없는 표시만: 완료했으면 작은 배지, 아니면 어디서 완료하는지 안내
+    // 날짜 줄 맨 오른쪽: 완료했으면 작은 배지 + 인원, 아니면 함께 완료 인원만
+    var line = st.el.querySelector('.qt-done-line');
+    if (line) line.classList.remove('hidden');
     var badge = st.el.querySelector('#qtDoneBadge');
-    if (badge) badge.classList.toggle('hidden', !done);
-    var hint = st.el.querySelector('#qtDoneHint');
-    if (hint) hint.classList.toggle('hidden', done);
-    var stateRow = st.el.querySelector('.qt-done-state');
-    if (stateRow) stateRow.classList.remove('hidden');
+    if (badge) {
+      badge.classList.toggle('hidden', !done);
+      badge.textContent = '✓ 오늘 큐티 완료';
+    }
+    var headWho = st.el.querySelector('#qtDoneWho');
+    if (headWho) {
+      headWho.textContent = total ? (done ? '· ' + count + '/' + total + '명' : '함께 완료 ' + count + '/' + total + '명') : '';
+    }
+    // 06 기도 맨 아래 버튼 옆 인원
     st.el.querySelectorAll('.qt-done-who').forEach(function (who) {
       who.textContent = total ? '함께 완료 ' + count + '/' + total + '명' : '';
     });

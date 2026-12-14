@@ -427,6 +427,24 @@ h3.title-sm {
 .player-note { font-size: 11.5px; color: var(--ink-faint); }
 
 /* ---------- 큐티 ---------- */
+/* 날짜 줄 + 함께 완료 인원이 한 줄에 (인원은 맨 오른쪽) */
+.qt-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qt-meta .kicker { min-width: 0; }
+.qt-done-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+}
+.qt-done-line #qtDoneBadge { font-size: 11px; padding: 3px 8px; }
+.qt-done-line #qtDoneWho { font-size: 11.5px; color: var(--ink-soft); }
+
 .qt-head .ref {
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -447,10 +465,8 @@ h3.title-sm {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding: 2px 0 8px;
-  margin: 0 -16px;
-  padding-left: 16px;
-  padding-right: 16px;
+  margin: 0 -16px 10px;
+  padding: 0 16px 2px;
   scrollbar-width: none;
 }
 .steps::-webkit-scrollbar { display: none; }
