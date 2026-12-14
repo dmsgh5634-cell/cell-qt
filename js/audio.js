@@ -180,7 +180,11 @@
       }
     }
 
+    var playing = false;
     function setPlaying(on) {
+      on = Boolean(on);
+      if (on === playing) return;          // 같은 상태면 그릴 필요 없다
+      playing = on;
       playBtn.innerHTML = on ? PAUSE_ICON : PLAY_ICON;
       playBtn.setAttribute('aria-label', on ? '일시정지' : '재생');
       playBtn.classList.toggle('on', on);
@@ -254,6 +258,8 @@
       }
 
       paintTime();
+      // 구간을 옮겨도 재생이 계속되는 경우엔 play 이벤트가 다시 오지 않는다 — 상태를 직접 맞춘다
+      setPlaying(hub.current === api && !au.paused);
       if (state.pendingPlay) {
         state.pendingPlay = false;
         start();
@@ -297,7 +303,10 @@
     api._seeked = function () { paintTime(); emitCue(false); };
     api._time = function () {
       paintTime();
-      if (!au.paused) emitCue(false);
+      if (!au.paused) {
+        setPlaying(true);
+        emitCue(false);
+      }
       var b = boundsOf();
       if (state.bounds && au.currentTime >= b.end - 0.05 && !au.paused) {
         au.pause();
@@ -357,9 +366,10 @@
       var src = o.src || '';
       var sameTrack = src !== '' && src === state.src;
       var wasCurrent = hub.current === api;
+      var sameKey = wasCurrent && sameTrack && (o.resumeKey || '') === state.key;
 
-      if (wasCurrent) {
-        // 이전 파일의 위치를 이전 키로 저장해 두고 넘어간다
+      if (wasCurrent && !sameTrack) {
+        // 다른 파일로 넘어간다 — 재생을 멈추고 이전 파일의 위치를 이전 키로 저장해 둔다
         if (!au.paused) { try { au.pause(); } catch (err) { /* 무시 */ } }
         remember();
       }
@@ -386,9 +396,17 @@
         return api;
       }
 
-      if (wasCurrent && sameTrack) {
-        // 같은 파일이 이미 실려 있다 — 위치는 건드리지 않는다
+      if (sameKey) {
+        // 같은 파일·같은 구간이 이미 실려 있다 — 위치는 건드리지 않는다
         if (au.readyState >= 1) loaded(true);
+        return api;
+      }
+
+      if (wasCurrent && sameTrack) {
+        // 같은 파일이지만 다른 구간(큐티 단계 이동) — 그 구간의 시작이나 기억한 위치로 옮긴다.
+        // 듣던 중이면 끊지 않고 새 구간부터 이어 들을 수 있게 그대로 재생을 계속한다
+        if (au.readyState >= 1) loaded(false);
+        else if (!au.paused) state.pendingPlay = true;
         return api;
       }
 
