@@ -1,0 +1,39 @@
+name: GitHub Pages 에 올리기
+
+# 저장소 Settings → Pages → Source 를 "GitHub Actions" 로 바꾸면
+# main 브랜치에 푸시될 때마다 이 앱이 https://<아이디>.github.io/<저장소>/ 에 올라갑니다.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 자료 검사 (문제가 있으면 여기서 멈춥니다)
+        run: python3 scripts/check_data.py --days 1
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

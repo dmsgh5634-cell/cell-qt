@@ -1,0 +1,354 @@
+/* ==========================================================================
+   데이터 레이어
+   --------------------------------------------------------------------------
+   supabase 모드 : Supabase REST(PostgREST)를 fetch로 직접 호출 (SDK 없음 → 오프라인에도 안전)
+   demo 모드     : config에 주소가 비어 있으면 이 브라우저의 localStorage에 저장
+
+   두 모드는 같은 메서드 모양을 가지므로 화면 코드는 모드를 몰라도 됩니다.
+   ========================================================================== */
+(function (CQ) {
+  'use strict';
+
+  var cfg = window.CELL_CONFIG || {};
+  // ?demo=1 을 붙이면 Supabase 주소가 있어도 이 브라우저에서만 저장하는 데모로 뜽니다.
+  var FORCE_DEMO = /(^|[?&])demo=1(&|$)/.test(String(location.search || ''));
+  var ONLINE = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) && !FORCE_DEMO;
+  var REST = ONLINE ? String(cfg.SUPABASE_URL).replace(/\/+$/, '') + '/rest/v1' : '';
+
+  var K = {
+    seeded: 'cq_seed_v1',
+    members: 'cq_members',
+    checks: 'cq_checks',
+    prayers: 'cq_prayers',
+    amens: 'cq_amens',
+    meetings: 'cq_meetings'
+  };
+
+  function nowIso() { return new Date().toISOString(); }
+  function fail(message) { var err = new Error(message); err.friendly = true; throw err; }
+
+  /* ------------------------------------------------------------------ 원격 */
+  function headers(extra) {
+    // Supabase의 새 publishable 키(sb_publishable_…)는 apikey 헤더로만 보냅니다.
+    // 예전 anon JWT(eyJ…)일 때만 Authorization에도 같이 실어 보냅니다.
+    var key = cfg.SUPABASE_ANON_KEY;
+    var base = {
+      apikey: key,
+      'Content-Type': 'application/json'
+    };
+    if (/^eyJ/.test(String(key))) base.Authorization = 'Bearer ' + key;
+    if (extra) Object.keys(extra).forEach(function (k) { base[k] = extra[k]; });
+    return base;
+  }
+
+  async function rq(path, options) {
+    var opts = options || {};
+    var res;
+    try {
+      res = await fetch(REST + path, {
+        method: opts.method || 'GET',
+        headers: headers(opts.headers),
+        body: opts.body ? JSON.stringify(opts.body) : undefined
+      });
+    } catch (err) {
+      fail('연결이 안 됩니다. 인터넷을 확인하고 잠시 뒤 다시 시도해 주세요.');
+    }
+    if (!res.ok) {
+      var detail = '';
+      var info = null;
+      try {
+        detail = await res.text();
+        info = JSON.parse(detail);
+      } catch (err) { detail = detail || ''; }
+      console.warn('[cell-qt] REST', res.status, path, detail);
+
+      var err = new Error('저장하지 못했어요 (' + res.status + ')');
+      if (info && (info.code === 'PGRST205' || info.code === '42P01' || res.status === 404)) {
+        err.message = 'Supabase에 표가 아직 없습니다';
+        err.setup = true;
+        err.detail = 'schema.sql을 SQL Editor에서 한 번 실행해 주세요.';
+      } else if (info && info.code === '42501') {
+        err.message = 'Supabase가 표 접근을 막았습니다 (권한 없음)';
+        err.setup = true;
+        err.detail = 'schema.sql을 한 번 더 실행해 주세요. 표는 있는데 anon 권한(GRANT)이 없어서 생기는 오류입니다.';
+      } else if (res.status === 401 || res.status === 403) {
+        err.message = 'Supabase가 이 요청을 막았습니다';
+        err.setup = true;
+        err.detail = 'schema.sql의 GRANT(권한) 구문과 RLS 정책을 실행했는지 확인해 주세요. 표를 이미 만들었다면 schema.sql을 한 번 더 실행하면 됩니다.';
+      } else if (res.status === 400 && info && info.code === '23505') {
+        err.friendly = true;
+        err.message = '이미 있는 이름이에요.';
+      }
+      throw err;
+    }
+    if (opts.method === 'DELETE' || res.status === 204) return null;
+    var text = await res.text();
+    if (!text) return null;
+    try { return JSON.parse(text); } catch (err) { return null; }
+  }
+
+  var remote = {
+    members: async function () {
+      var rows = await rq('/members?select=id,name,created_at&order=created_at.asc');
+      return rows || [];
+    },
+    addMember: async function (name) {
+      var rows = await rq('/members?select=id,name,created_at', {
+        method: 'POST',
+        body: { name: name },
+        headers: { Prefer: 'return=representation' }
+      });
+      return rows && rows[0];
+    },
+    removeMember: async function (id) {
+      await rq('/members?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+    },
+    checks: async function (weekStart, weekEnd) {
+      var rows = await rq('/daily_checks?select=member_id,day,qt_done,read_mask,worship_done' +
+        '&day=gte.' + weekStart + '&day=lte.' + weekEnd + '&order=day.asc');
+      return rows || [];
+    },
+    saveCheck: async function (row) {
+      await rq('/daily_checks?on_conflict=member_id,day', {
+        method: 'POST',
+        body: [row],
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
+      });
+      return row;
+    },
+    prayers: async function (limit) {
+      var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at,prayer_amens(member_id)' +
+        '&order=created_at.desc&limit=' + (limit || 60));
+      return (rows || []).map(function (r) {
+        return {
+          id: r.id,
+          member_id: r.member_id,
+          kind: r.kind,
+          body: r.body,
+          day: r.day,
+          created_at: r.created_at,
+          amen_by: (r.prayer_amens || []).map(function (a) { return a.member_id; })
+        };
+      });
+    },
+    addPrayer: async function (row) {
+      var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at', {
+        method: 'POST',
+        body: { member_id: row.member_id, kind: row.kind, body: row.body, day: row.day },
+        headers: { Prefer: 'return=representation' }
+      });
+      return rows && rows[0];
+    },
+    deletePrayer: async function (id) {
+      await rq('/prayers?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+    },
+    setAmen: async function (prayerId, memberId, on) {
+      if (on) {
+        await rq('/prayer_amens?on_conflict=prayer_id,member_id', {
+          method: 'POST',
+          body: [{ prayer_id: prayerId, member_id: memberId }],
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
+        });
+      } else {
+        await rq('/prayer_amens?prayer_id=eq.' + encodeURIComponent(prayerId) +
+          '&member_id=eq.' + encodeURIComponent(memberId), { method: 'DELETE' });
+      }
+    },
+    meeting: async function (weekStart) {
+      var rows = await rq('/cell_meeting?week_start=eq.' + weekStart + '&select=*');
+      return rows && rows[0] ? rows[0] : null;
+    },
+    saveMeeting: async function (weekStart, data) {
+      var rows = await rq('/cell_meeting?on_conflict=week_start&select=*', {
+        method: 'POST',
+        body: {
+          week_start: weekStart,
+          title: data.title || '',
+          reference: data.reference || '',
+          passage: data.passage || '',
+          questions: data.questions || [],
+          songs: data.songs || [],
+          updated_at: nowIso(),
+          updated_by: data.updated_by || null
+        },
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' }
+      });
+      return rows && rows[0];
+    }
+  };
+
+  /* ------------------------------------------------------------------ 데모 */
+  function readList(key) { return CQ.storeGet(key, []); }
+
+  var demo = {
+    members: async function () {
+      return readList(K.members);
+    },
+    addMember: async function (name) {
+      var list = readList(K.members);
+      var row = { id: CQ.uid(), name: name, created_at: nowIso() };
+      list.push(row);
+      CQ.storeSet(K.members, list);
+      return row;
+    },
+    removeMember: async function (id) {
+      CQ.storeSet(K.members, readList(K.members).filter(function (m) { return m.id !== id; }));
+      CQ.storeSet(K.checks, readList(K.checks).filter(function (c) { return c.member_id !== id; }));
+    },
+    checks: async function (weekStart, weekEnd) {
+      return readList(K.checks).filter(function (c) {
+        return c.day >= weekStart && c.day <= weekEnd;
+      });
+    },
+    saveCheck: async function (row) {
+      var list = readList(K.checks);
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].member_id === row.member_id && list[i].day === row.day) { idx = i; break; }
+      }
+      if (idx >= 0) list[idx] = Object.assign({}, list[idx], row);
+      else list.push(Object.assign({ updated_at: nowIso() }, row));
+      CQ.storeSet(K.checks, list);
+      return row;
+    },
+    prayers: async function (limit) {
+      var amens = CQ.storeGet(K.amens, {});
+      var list = readList(K.prayers).slice();
+      list.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+      return list.slice(0, limit || 60).map(function (p) {
+        return Object.assign({}, p, { amen_by: amens[p.id] || [] });
+      });
+    },
+    addPrayer: async function (row) {
+      var list = readList(K.prayers);
+      var full = {
+        id: CQ.uid(),
+        member_id: row.member_id,
+        kind: row.kind,
+        body: row.body,
+        day: row.day,
+        created_at: nowIso()
+      };
+      list.push(full);
+      CQ.storeSet(K.prayers, list);
+      return full;
+    },
+    deletePrayer: async function (id) {
+      CQ.storeSet(K.prayers, readList(K.prayers).filter(function (p) { return p.id !== id; }));
+      var amens = CQ.storeGet(K.amens, {});
+      delete amens[id];
+      CQ.storeSet(K.amens, amens);
+    },
+    setAmen: async function (prayerId, memberId, on) {
+      var amens = CQ.storeGet(K.amens, {});
+      var list = amens[prayerId] || [];
+      if (on) {
+        if (list.indexOf(memberId) < 0) list.push(memberId);
+      } else {
+        list = list.filter(function (id) { return id !== memberId; });
+      }
+      amens[prayerId] = list;
+      CQ.storeSet(K.amens, amens);
+    },
+    meeting: async function (weekStart) {
+      var all = CQ.storeGet(K.meetings, {});
+      return all[weekStart] || null;
+    },
+    saveMeeting: async function (weekStart, data) {
+      var all = CQ.storeGet(K.meetings, {});
+      all[weekStart] = {
+        week_start: weekStart,
+        title: data.title || '',
+        reference: data.reference || '',
+        passage: data.passage || '',
+        questions: data.questions || [],
+        songs: data.songs || [],
+        updated_at: nowIso(),
+        updated_by: data.updated_by || null
+      };
+      CQ.storeSet(K.meetings, all);
+      return all[weekStart];
+    }
+  };
+
+  var impl = ONLINE ? remote : demo;
+
+  /* -------------------------------------------------------------- 처음 씨앗 */
+  async function seedIfEmpty() {
+    // 함께 쓰는 모드(Supabase)에서는 샘플 이름을 넣지 않습니다 — 실제 구역원 이름은 앱에서 직접 추가합니다.
+    if (ONLINE) return;
+
+    var members = await impl.members();
+    if (members.length) return;
+
+    var seed = null;
+    try {
+      var res = await fetch((cfg.DATA_BASE || 'data') + '/seed.json', { cache: 'no-cache' });
+      if (res.ok) seed = await res.json();
+    } catch (err) { seed = null; }
+
+    // 데모: seed.json의 구역원·기록·나눔을 그대로 깔아 첫 화면을 채운다
+    var names = (seed && seed.members) || cfg.SEED_MEMBERS || [];
+    var list = names.map(function (name, i) {
+      return { id: 'm' + (i + 1), name: name, created_at: nowIso() };
+    });
+    CQ.storeSet(K.members, list);
+    if (seed) {
+      if (seed.checks) CQ.storeSet(K.checks, seed.checks);
+      if (seed.prayers) CQ.storeSet(K.prayers, seed.prayers);
+      if (seed.amens) CQ.storeSet(K.amens, seed.amens);
+      if (seed.meetings) CQ.storeSet(K.meetings, seed.meetings);
+    }
+    CQ.storeSet(K.seeded, true);
+  }
+
+  /* ------------------------------------------------------------------ 공개 */
+  var listeners = [];
+  var pollTimer = null;
+
+  CQ.DB = {
+    mode: ONLINE ? 'supabase' : 'demo',
+    online: ONLINE,
+
+    async init() {
+      await seedIfEmpty();
+      if (ONLINE && cfg.POLL_SECONDS) {
+        pollTimer = setInterval(function () {
+          if (document.visibilityState !== 'visible') return;
+          listeners.forEach(function (cb) { try { cb('poll'); } catch (err) { /* 무시 */ } });
+        }, cfg.POLL_SECONDS * 1000);
+      }
+      // 데모 모드에서 다른 탭/창이 값을 바꾸면 바로 반영
+      window.addEventListener('storage', function (event) {
+        if (!ONLINE && event.key && event.key.indexOf('cq_') === 0) {
+          listeners.forEach(function (cb) { try { cb('storage'); } catch (err) { /* 무시 */ } });
+        }
+      });
+      return CQ.DB;
+    },
+
+    members: function () { return impl.members(); },
+    addMember: function (name) { return impl.addMember(name); },
+    removeMember: function (id) { return impl.removeMember(id); },
+    checks: function (weekStart, weekEnd) { return impl.checks(weekStart, weekEnd); },
+    saveCheck: function (row) { return impl.saveCheck(row); },
+    prayers: function (limit) { return impl.prayers(limit); },
+    addPrayer: function (row) { return impl.addPrayer(row); },
+    deletePrayer: function (id) { return impl.deletePrayer(id); },
+    setAmen: function (prayerId, memberId, on) { return impl.setAmen(prayerId, memberId, on); },
+    meeting: function (weekStart) { return impl.meeting(weekStart); },
+    saveMeeting: function (weekStart, data) { return impl.saveMeeting(weekStart, data); },
+
+    onChange: function (cb) { listeners.push(cb); },
+
+    // 데모 모드에서 '처음 상태로 되돌리기' (README에 적어 둔 확인용)
+    resetDemo: function () {
+      [K.seeded, K.members, K.checks, K.prayers, K.amens, K.meetings].forEach(function (k) {
+        CQ.storeDel(k);
+      });
+      window.location.reload();
+    },
+
+    stopPolling: function () { if (pollTimer) clearInterval(pollTimer); }
+  };
+})(window.CQ);

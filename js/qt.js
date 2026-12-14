@@ -1,0 +1,475 @@
+/* ==========================================================================
+   탭 1 — 오늘의 큐티
+   01 말씀 · 02 퀴즈 · 03 해설 · 04 교훈 · 05 적용 · 06 기도
+   ========================================================================== */
+(function (CQ) {
+  'use strict';
+
+  var cfg = window.CELL_CONFIG || {};
+  var STEPS = [
+    { n: 1, key: 'word', label: '말씀' },
+    { n: 2, key: 'quiz', label: '퀴즈' },
+    { n: 3, key: 'note', label: '해설' },
+    { n: 4, key: 'lesson', label: '교훈' },
+    { n: 5, key: 'act', label: '적용' },
+    { n: 6, key: 'pray', label: '기도' }
+  ];
+
+  var st = {
+    data: null,
+    date: null,
+    step: 0,
+    trans: CQ.storeGet('cq_qt_trans', 'modern') || 'modern',
+    quiz: {},
+    cues: null,
+    player: null,
+    el: null,
+    loading: false,
+    error: null,
+    lastScrollAt: 0
+  };
+
+  ['touchmove', 'wheel'].forEach(function (evt) {
+    window.addEventListener(evt, function () { st.lastScrollAt = Date.now(); }, { passive: true });
+  });
+
+  function memberId() { return CQ.state.me; }
+  function checkRow() { return CQ.state.checkFor(memberId(), CQ.today()); }
+  function amDone() { var row = checkRow(); return Boolean(row && row.qt_done); }
+
+  /* ---------------------------------------------------------------- 데이터 */
+  async function loadData() {
+    if (st.loading) return;
+    st.loading = true;
+    st.error = null;
+    try {
+      var base = (cfg.DATA_BASE || 'data') + '/qt/';
+      var index = null;
+      try { index = await CQ.fetchJSON(base + 'index.json'); } catch (err) { index = null; }
+      var dates = (index && index.dates) || [];
+      var today = CQ.today();
+      var candidates = [];
+      if (dates.indexOf(today) >= 0) candidates.push(today);
+      dates.forEach(function (d) { if (candidates.indexOf(d) < 0) candidates.push(d); });
+      if (!candidates.length) candidates = [today, CQ.ymd(CQ.addDays(CQ.parseYmd(today), -1))];
+
+      var entry = null;
+      for (var i = 0; i < candidates.length && i < 4; i++) {
+        try {
+          entry = await CQ.fetchJSON(base + candidates[i] + '.json');
+          st.date = candidates[i];
+          break;
+        } catch (err) { entry = null; }
+      }
+      if (!entry) throw new Error('큐티 자료를 찾지 못했어요');
+      st.data = entry;
+      st.quiz = loadQuiz();
+      st.cues = null;
+      await loadCues();
+    } catch (err) {
+      st.error = err && err.message ? err.message : '자료를 불러오지 못했어요';
+    } finally {
+      st.loading = false;
+      paint();
+    }
+  }
+
+  async function loadCues() {
+    if (!st.date) return;
+    try {
+      st.cues = await CQ.fetchJSON((cfg.AUDIO_BASE || 'audio') + '/qt-' + st.date + '.cues.json');
+    } catch (err) {
+      st.cues = null;
+    }
+  }
+
+  function quizStoreKey() {
+    return 'cq_quiz_' + st.date + '_' + memberId();
+  }
+  function loadQuiz() {
+    return CQ.storeGet(quizStoreKey(), {}) || {};
+  }
+  function saveQuiz() {
+    CQ.storeSet(quizStoreKey(), st.quiz);
+  }
+
+  /* ---------------------------------------------------------------- 그리기 */
+  function render(container) {
+    st.el = container;
+    container.innerHTML =
+      '<div class="card qt-head">' +
+        '<div class="kicker" id="qtDate">불러오는 중…</div>' +
+        '<h2 class="title" id="qtTitle">&nbsp;</h2>' +
+        '<div class="qt-tools">' +
+          '<div class="seg" id="qtTrans">' +
+            '<button type="button" data-v="modern">현대어</button>' +
+            '<button type="button" data-v="legacy">개역개정</button>' +
+          '</div>' +
+          '<span class="chip" id="qtRef">–</span>' +
+          '<span class="chip gold hidden" id="qtStale">최근 자료</span>' +
+        '</div>' +
+        '<div id="qtPlayer" style="margin-top:12px"></div>' +
+        '<div class="spread" style="margin-top:12px">' +
+          '<button class="btn" id="qtDone" type="button">오늘 큐티 완료</button>' +
+          '<span class="tiny faint" id="qtDoneWho"></span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="steps" id="qtSteps"></div>' +
+      '<div class="card reader" id="qtReader"></div>' +
+      '<div class="foot-nav">' +
+        '<button class="btn" id="qtPrev" type="button">← 이전</button>' +
+        '<button class="btn btn-primary" id="qtNext" type="button">다음 →</button>' +
+      '</div>';
+
+    st.player = CQ.Player(container.querySelector('#qtPlayer'), {
+      onCue: function (key) { highlight(key); },
+      onChapterEnd: function () { st.player.setNote('이 단계를 다 들었어요'); }
+    });
+
+    container.querySelector('#qtTrans').addEventListener('click', function (event) {
+      var btn = event.target.closest('button[data-v]');
+      if (!btn) return;
+      st.trans = btn.dataset.v;
+      CQ.storeSet('cq_qt_trans', st.trans);
+      syncTrans();
+      if (st.step === 0) paintReader();
+    });
+
+    container.querySelector('#qtDone').addEventListener('click', toggleDone);
+    container.querySelector('#qtPrev').addEventListener('click', function () { setStep(st.step - 1); });
+    container.querySelector('#qtNext').addEventListener('click', function () { setStep(st.step + 1); });
+
+    container.querySelector('#qtSteps').addEventListener('click', function (event) {
+      var btn = event.target.closest('.step');
+      if (!btn) return;
+      setStep(Number(btn.dataset.i));
+    });
+
+    paint();
+  }
+
+  function syncTrans() {
+    if (!st.el) return;
+    st.el.querySelectorAll('#qtTrans button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.v === st.trans);
+    });
+  }
+
+  function paint() {
+    if (!st.el) return;
+    syncTrans();
+    var dateEl = st.el.querySelector('#qtDate');
+    var titleEl = st.el.querySelector('#qtTitle');
+    var refEl = st.el.querySelector('#qtRef');
+    var staleEl = st.el.querySelector('#qtStale');
+
+    if (st.error) {
+      dateEl.textContent = '자료 없음';
+      titleEl.textContent = '큐티를 불러오지 못했어요';
+      refEl.textContent = '–';
+      st.el.querySelector('#qtReader').innerHTML = '<div class="empty"><span class="big">📭</span>' +
+        CQ.esc(st.error) + '<br><br><button class="btn btn-sm" id="qtRetry" type="button">다시 불러오기</button></div>';
+      var retry = st.el.querySelector('#qtRetry');
+      if (retry) retry.addEventListener('click', loadData);
+      st.el.querySelector('#qtPlayer').classList.add('hidden');
+      return;
+    }
+    if (!st.data) {
+      dateEl.textContent = '불러오는 중…';
+      titleEl.textContent = '오늘의 큐티';
+      return;
+    }
+
+    var d = st.data;
+    dateEl.textContent = CQ.koDate(st.date) + (st.date === CQ.today() ? ' · 오늘' : '');
+    titleEl.textContent = d.title || '오늘의 큐티';
+    refEl.textContent = d.reference || '';
+    staleEl.classList.toggle('hidden', st.date === CQ.today());
+
+    paintDone();
+    paintSteps();
+    paintReader();
+    setupAudio();
+  }
+
+  function paintDone() {
+    var btn = st.el.querySelector('#qtDone');
+    var who = st.el.querySelector('#qtDoneWho');
+    if (!btn) return;
+    var done = amDone();
+    btn.textContent = done ? '✓ 오늘 큐티 완료' : '오늘 큐티 완료';
+    btn.className = 'btn' + (done ? ' done' : ' btn-primary');
+    var total = CQ.state.members.length;
+    var count = CQ.state.checks.filter(function (c) { return c.day === CQ.today() && c.qt_done; }).length;
+    who.textContent = total ? '함께 완료 ' + count + '/' + total + '명' : '';
+  }
+
+  function paintSteps() {
+    var host = st.el.querySelector('#qtSteps');
+    host.innerHTML = STEPS.map(function (s, i) {
+      var cls = 'step' + (i === st.step ? ' on' : '');
+      return '<button class="' + cls + '" type="button" data-i="' + i + '">' +
+        '<b>' + CQ.pad(s.n) + '</b>' + s.label + '</button>';
+    }).join('');
+    var activeBtn = host.querySelector('.step.on');
+    if (activeBtn && activeBtn.scrollIntoView) {
+      activeBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }
+
+  function setStep(i) {
+    var next = Math.max(0, Math.min(STEPS.length - 1, i));
+    if (next === st.step) return;
+    st.step = next;
+    paintSteps();
+    paintReader();
+    setupAudio();
+    var reader = st.el.querySelector('#qtReader');
+    if (reader) {
+      var top = reader.getBoundingClientRect().top + window.scrollY - 78;
+      window.scrollTo({ top: top, behavior: 'smooth' });
+    }
+  }
+
+  /* ---------------------------------------------------------------- 본문 */
+  function verseText(v) {
+    if (st.trans === 'modern' && v.modern) return v.modern;
+    return v.text || '';
+  }
+
+  function paintReader() {
+    var host = st.el.querySelector('#qtReader');
+    var d = st.data;
+    if (!host || !d) return;
+    var html = '';
+
+    if (st.step === 0) {
+      html += '<div class="reader-title"><span class="num">01</span>말씀 <span class="faint tiny">' +
+        CQ.esc(d.reference || '') + '</span></div>';
+      html += (d.verses || []).map(function (v) {
+        return '<p class="verse-line" data-cue="v' + CQ.esc(v.num) + '"><span class="vnum">' +
+          CQ.esc(v.num) + '</span>' + CQ.esc(verseText(v)) + '</p>';
+      }).join('');
+      if (st.trans === 'modern' && !(d.verses || []).some(function (v) { return v.modern; })) {
+        html += '<p class="tiny faint" style="margin-top:10px">이 날은 현대어 본문이 없어 개역개정으로 보입니다.</p>';
+      }
+    } else if (st.step === 1) {
+      html += '<div class="reader-title"><span class="num">02</span>퀴즈 <span class="faint tiny">본문을 떠올리며 골라 보세요</span></div>';
+      html += '<div id="quizBox">' + quizHtml() + '</div>';
+    } else if (st.step === 2) {
+      html += '<div class="reader-title"><span class="num">03</span>해설</div><div class="prose">' + proseHtml(d.commentary) + '</div>';
+    } else if (st.step === 3) {
+      html += '<div class="reader-title"><span class="num">04</span>교훈</div>';
+      if (d.lesson_core) html += '<div class="callout" data-cue="c">' + CQ.esc(d.lesson_core) + '</div>';
+      html += '<div class="prose">' + lessonHtml(d.lesson) + '</div>';
+    } else if (st.step === 4) {
+      html += '<div class="reader-title"><span class="num">05</span>적용 <span class="faint tiny">오늘 하나만 골라 실천해 보세요</span></div>';
+      html += '<div>' + actionsHtml(d.actions) + '</div>';
+    } else {
+      html += '<div class="reader-title"><span class="num">06</span>기도</div>';
+      html += '<div class="prayer-text">' + proseHtml(d.prayer) + '</div>';
+      html += '<div class="divider"></div>' +
+        '<button class="btn btn-primary btn-block" id="qtFinish" type="button">' +
+        (amDone() ? '✓ 오늘 큐티 마쳤어요' : '이 기도로 오늘 큐티 마치기') + '</button>';
+    }
+
+    host.innerHTML = html;
+    wireReader(host);
+    // 재생 중이면 현재 위치의 문장을 다시 칠한다
+    if (st.player && st.player.isPlaying()) {
+      highlight(st.lastCueKey || null, true);
+    }
+  }
+
+  function proseHtml(text) {
+    var blocks = CQ.splitBlocks(text);
+    if (!blocks.length) return '<p class="faint">내용이 없습니다.</p>';
+    return blocks.map(function (block, pi) {
+      var sents = CQ.splitSentences(block);
+      if (!sents.length) return '';
+      var inner = sents.map(function (sent, si) {
+        return '<span class="sent" data-cue="p' + pi + 's' + si + '">' + CQ.esc(sent) + '</span> ';
+      }).join('');
+      return '<p>' + inner + '</p>';
+    }).join('');
+  }
+
+  function lessonHtml(text) {
+    var lines = String(text || '').replace(/\\n/g, '\n').split('\n');
+    var out = [];
+    lines.forEach(function (line, li) {
+      if (!line.trim()) return;
+      if (li === 0 && /복있는사람/.test(line)) {
+        out.push('<p class="tiny faint" style="margin-bottom:10px">' + CQ.esc(line) + '</p>');
+        return;
+      }
+      var sents = CQ.splitSentences(line);
+      var inner = sents.map(function (sent, si) {
+        return '<span data-cue="q' + li + 's' + si + '">' + CQ.esc(sent) + '</span>';
+      }).join(' ');
+      out.push('<p class="qline"><span class="qm">·</span><span>' + inner + '</span></p>');
+    });
+    return out.join('');
+  }
+
+  function actionsHtml(actions) {
+    if (!actions || !actions.length) return '<p class="faint">적용 항목이 없습니다.</p>';
+    return actions.map(function (act, i) {
+      return '<div class="action-item"><span class="idx">' + (i + 1) + '</span>' +
+        '<span data-cue="a' + i + '">' + CQ.esc(act) + '</span>' +
+        '<span class="cue-jump" data-jump="a' + i + '" role="button" aria-label="이 항목부터 듣기">▶</span></div>';
+    }).join('');
+  }
+
+  /* ---------------------------------------------------------------- 퀴즈 */
+  function quizHtml() {
+    var d = st.data;
+    var quiz = d.quiz || [];
+    if (!quiz.length) return '<p class="faint">이 날은 퀴즈가 없습니다.</p>';
+    var html = quiz.map(function (q, qi) {
+      var picked = st.quiz[qi];
+      var answered = typeof picked === 'number';
+      var opts = (q.options || []).map(function (opt, oi) {
+        var cls = 'opt';
+        if (answered) {
+          if (oi === q.answer) cls += ' right';
+          else if (oi === picked) cls += ' wrong';
+        }
+        return '<button class="' + cls + '" type="button" data-q="' + qi + '" data-o="' + oi + '"' +
+          (answered ? ' disabled' : '') + '>' +
+          '<span class="mark">' + String.fromCharCode(65 + oi) + '</span>' +
+          '<span>' + CQ.esc(opt) + '</span></button>';
+      }).join('');
+      var exp = answered
+        ? '<div class="quiz-exp"><b>' + (picked === q.answer ? '정답이에요. ' : '아쉬워요. ') + '</b>' +
+          CQ.esc(q.explanation || '') + '</div>'
+        : '';
+      return '<div class="quiz-q"><p class="quiz-stem"><span class="qn">Q' + (qi + 1) + '</span>' +
+        CQ.esc(q.question) + '</p>' + opts + exp + '</div>';
+    }).join('');
+    var allAnswered = quiz.every(function (_, i) { return typeof st.quiz[i] === 'number'; });
+    if (allAnswered) {
+      html += '<button class="btn btn-sm" id="quizReset" type="button" style="margin-top:6px">↻ 다시 풀기</button>';
+    }
+    return html;
+  }
+
+  function wireQuiz(host) {
+    host.querySelectorAll('.opt').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var qi = Number(btn.dataset.q);
+        var oi = Number(btn.dataset.o);
+        if (typeof st.quiz[qi] === 'number') return;
+        st.quiz[qi] = oi;
+        saveQuiz();
+        var box = host.querySelector('#quizBox');
+        if (box) {
+          box.innerHTML = quizHtml();
+          wireQuiz(host);
+        }
+      });
+    });
+    var reset = host.querySelector('#quizReset');
+    if (reset) {
+      reset.addEventListener('click', function () {
+        st.quiz = {};
+        saveQuiz();
+        var box = host.querySelector('#quizBox');
+        if (box) {
+          box.innerHTML = quizHtml();
+          wireQuiz(host);
+        }
+      });
+    }
+  }
+
+  /* ---------------------------------------------------------------- 음성 */
+  function setupAudio() {
+    if (!st.player || !st.date) return;
+    var src = (cfg.AUDIO_BASE || 'audio') + '/qt-' + st.date + '.mp3';
+    var stepKey = String(st.step);
+    var bounds = st.cues && st.cues.chapters ? st.cues.chapters[stepKey] : null;
+    var cues = st.cues && st.cues.cues ? (st.cues.cues[stepKey] || []) : [];
+    var hasAudio = Boolean(st.cues);
+    st.player.load({
+      src: src,
+      bounds: bounds,
+      cues: cues,
+      resumeKey: 'qt-' + st.date + '-s' + stepKey,
+      note: STEPS[st.step].label + ' 구간' + (hasAudio ? '' : ' · 음성 준비 중')
+    });
+    if (st.step === 1) st.player.setNote('퀴즈 단계는 음성이 없어요');
+  }
+
+  /* ---------------------------------------------------------------- 강조 */
+  function highlight(key, force) {
+    if (!st.el) return;
+    var reader = st.el.querySelector('#qtReader');
+    if (!reader) return;
+    var current = reader.querySelector('.cue-active');
+    if (current) current.classList.remove('cue-active');
+    st.lastCueKey = key;
+    if (!key) return;
+    var el = reader.querySelector('[data-cue="' + key + '"]');
+    if (!el) return;
+    el.classList.add('cue-active');
+    if (Date.now() - st.lastScrollAt < 4000) return;
+    var r = el.getBoundingClientRect();
+    if (r.top >= 120 && r.bottom <= window.innerHeight - 120) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    void force;
+  }
+
+  function wireReader(host) {
+    wireQuiz(host);
+    var canJump = Boolean(st.cues && st.cues.cues && st.cues.cues[String(st.step)]);
+    host.querySelectorAll('[data-cue]').forEach(function (el) {
+      if (canJump) {
+        el.classList.add('cue-tap');
+        el.addEventListener('click', function () {
+          if (st.player) st.player.jumpTo(el.dataset.cue);
+        });
+      }
+    });
+    host.querySelectorAll('[data-jump]').forEach(function (el) {
+      el.addEventListener('click', function (event) {
+        event.stopPropagation();
+        if (st.player) st.player.jumpTo(el.dataset.jump);
+      });
+    });
+    var finish = host.querySelector('#qtFinish');
+    if (finish) {
+      finish.addEventListener('click', function () {
+        if (!amDone()) toggleDone();
+        else CQ.toast('오늘 큐티를 이미 마쳤어요');
+      });
+    }
+  }
+
+  /* ---------------------------------------------------------------- 완료 */
+  async function toggleDone() {
+    var me = memberId();
+    if (!me) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    var day = CQ.today();
+    var row = CQ.state.checkFor(me, day) || { member_id: me, day: day, qt_done: false, read_mask: 0, worship_done: false };
+    var next = !row.qt_done;
+    row.qt_done = next;
+    try {
+      await CQ.DB.saveCheck(row);
+      await CQ.refresh();
+      CQ.toast(next ? '오늘 큐티 완료! 함께 기도할게요 🙏' : '완료를 취소했어요');
+      paintDone();
+      if (st.step === 5) paintReader();
+    } catch (err) {
+      CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
+    }
+  }
+
+  CQ.panes = CQ.panes || {};
+  CQ.panes.qt = {
+    render: render,
+    async onShow() { if (!st.data) await loadData(); },
+    async refresh() { await loadData(); },
+    reset: function () { st.data = null; st.date = null; }
+  };
+})(window.CQ);

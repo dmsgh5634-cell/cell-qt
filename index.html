@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>우리 구역</title>
+<meta name="description" content="구역모임을 위한 큐티·성경·나눔 앱. 함께 읽고, 함께 기도합니다.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f2e9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141612" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+
+<!-- 아이폰: 홈 화면에 추가하면 앱처럼 전체 화면으로 열립니다 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="우리 구역">
+<meta name="mobile-web-app-capable" content="yes">
+
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="app">
+  <header class="appbar">
+    <div class="appbar-row">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20.5v-7.2"/>
+            <path d="M12 13.3c-3.3 0-5.7-2.2-5.9-5.3 3.2-.2 5.7 2 5.9 5.3Z"/>
+            <path d="M12 13.3c.2-3.3 2.7-5.5 5.9-5.3-.2 3.1-2.6 5.3-5.9 5.3Z"/>
+          </svg>
+        </span>
+        <div style="min-width:0">
+          <h1 class="brand-title" id="brandTitle">우리 구역</h1>
+          <div class="brand-sub" id="brandSub">함께 읽고, 함께 기도하는 한 주</div>
+        </div>
+      </div>
+      <button class="who-btn" id="whoBtn" type="button" aria-label="내 이름 바꾸기">
+        <span class="avatar" id="whoAvatar" aria-hidden="true">?</span>
+        <span class="who-name" id="whoName">이름 고르기</span>
+        <span class="caret" aria-hidden="true">▾</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="pane" id="pane-qt" aria-label="오늘의 큐티"></section>
+    <section class="pane hidden" id="pane-bible" aria-label="오늘 성경"></section>
+    <section class="pane hidden" id="pane-community" aria-label="구역 현황과 나눔"></section>
+    <section class="pane hidden" id="pane-meeting" aria-label="구역 모임"></section>
+  </main>
+
+  <nav class="tabbar">
+    <div class="tabbar-inner" id="tabbar"></div>
+  </nav>
+</div>
+
+<!-- Supabase 표가 아직 없을 때 보이는 안내 -->
+<section class="setup hidden" id="setupView" aria-label="연결 설정 안내">
+  <div class="setup-inner">
+    <div class="brand" style="margin-bottom:16px">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20.5v-7.2"/>
+          <path d="M12 13.3c-3.3 0-5.7-2.2-5.9-5.3 3.2-.2 5.7 2 5.9 5.3Z"/>
+          <path d="M12 13.3c.2-3.3 2.7-5.5 5.9-5.3-.2 3.1-2.6 5.3-5.9 5.3Z"/>
+        </svg>
+      </span>
+      <div>
+        <h1 class="brand-title">우리 구역</h1>
+        <div class="brand-sub">함께 읽고, 함께 기도하는 한 주</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="kicker">한 단계만 남았어요</div>
+      <h2 class="card-title" id="setupMsg">연결을 확인하고 있어요</h2>
+      <p class="tiny faint" id="setupDetail" style="margin:0 0 10px"></p>
+      <p class="muted" style="margin:0 0 12px">
+        앱은 Supabase 프로젝트에 연결됐지만 아직 자료를 주고받지 못했어요.
+        <b>schema.sql</b>을 SQL Editor에서 실행하면 표 다섯 개(<b>members</b>, <b>daily_checks</b>, <b>prayers</b>, <b>prayer_amens</b>, <b>cell_meeting</b>)와 접근 권한이 함께 만들어집니다.
+        이미 표를 만들었다면 한 번 더 실행해 주세요 — 같은 파일이라 여러 번 실행해도 안전합니다.
+      </p>
+      <ol class="setup-steps">
+        <li>아래 <b>SQL Editor 열기</b>를 눌러 Supabase에 로그인합니다.</li>
+        <li><b>schema.sql 복사</b>를 누르고, SQL Editor에 붙여넣은 뒤 <b>Run</b>을 누릅니다.</li>
+        <li>다시 이 화면으로 돌아와 <b>다시 확인</b>을 누릅니다.</li>
+      </ol>
+      <div class="row wrap" style="gap:8px;margin-top:12px">
+        <a class="btn btn-primary" href="https://supabase.com/dashboard/project/uvnytxxzkwptwgvstbwp/sql/new" target="_blank" rel="noopener noreferrer">SQL Editor 열기</a>
+        <button class="btn" id="setupCopy" type="button">schema.sql 복사</button>
+        <button class="btn" id="setupRetry" type="button">다시 확인</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="gap:8px;align-items:flex-start">
+        <span class="badge-demo" style="flex:none">먼저 둘러보기</span>
+        <span class="tiny muted" style="flex:1">표를 만들기 전에도 화면을 보고 싶다면 <a href="?demo=1">데모로 열기</a>를 누르세요. 이 브라우저에만 저장되고, 나중에 연결되면 그대로 함께 쓰는 화면이 됩니다.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="sheet-wrap hidden" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <div class="sheet grab">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">제목</h2>
+      <button class="sheet-close" id="sheetCloseBtn" type="button" aria-label="닫기">✕</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<audio id="cqAudio" preload="metadata"></audio>
+
+<noscript>
+  <p style="padding:20px">이 앱은 자바스크립트가 필요합니다. 브라우저 설정에서 자바스크립트를 켜 주세요.</p>
+</noscript>
+
+<script src="js/config.js"></script>
+<script src="js/util.js"></script>
+<script src="js/db.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/qt.js"></script>
+<script src="js/bible.js"></script>
+<script src="js/community.js"></script>
+<script src="js/meeting.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

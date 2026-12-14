@@ -1,0 +1,15 @@
+# 화면 확인용 산출물·캐시 (배포하지 않음)
+.libs/
+.shots/
+.cache/
+_setup_test.html
+
+# 파이썬
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+scripts/uitest*.py
+scripts/fetch_libs.py
