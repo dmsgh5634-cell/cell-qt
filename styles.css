@@ -1181,13 +1181,44 @@ body.sheet-open { overflow: hidden; }
 .setup a { color: var(--accent); }
 .setup .btn-primary { color: var(--accent-ink); }
 
-/* ---------- 넓은 화면 ---------- */
-@media (min-width: 700px) {
+/* ---------- 넓은 화면(태블릿·PC) ---------- */
+@media (min-width: 640px) {
   body { font-size: 16px; }
-  .app { max-width: 620px; padding-bottom: 40px; }
-  .tabbar { position: sticky; bottom: 12px; margin: 0 auto 12px; max-width: 600px; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
-  .tabbar-inner { padding-bottom: 6px; }
-  .app { padding-bottom: 0; }
+  .app { max-width: 620px; padding-bottom: calc(92px + var(--safe-bottom)); }
+
+  /* 하단 탭 — 폭이 정해지지 않으면(margin:auto + auto 폭) 내용만큼 쪼그라들어
+     작은 알약이 되므로, 폭을 직접 정해 본문에 어울리는 넓은 바로 만든다. */
+  .tabbar {
+    left: 0;
+    right: 0;
+    bottom: 16px;
+    width: min(520px, calc(100% - 32px));
+    margin: 0 auto;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    box-shadow: var(--shadow-lift);
+  }
+  .tabbar-inner {
+    max-width: none;
+    gap: 4px;
+    padding: 6px 6px calc(6px + var(--safe-bottom));
+  }
+  .tab {
+    flex-direction: row;
+    justify-content: center;
+    gap: 9px;
+    padding: 12px 10px;
+    border-radius: 15px;
+    color: var(--ink-soft);
+    font-size: 13px;
+    letter-spacing: 0.01em;
+    transition: color 0.15s ease, background-color 0.15s ease;
+  }
+  .tab svg { width: 22px; height: 22px; }
+  .tab-dot { display: none; }
+  .tab:hover { color: var(--ink); background: var(--surface-2); }
+  .tab.active { background: var(--accent-soft); }
+  .tab.active:hover { background: var(--accent-soft); }
 }
 
 @media (prefers-reduced-motion: reduce) {
