@@ -41,11 +41,12 @@ window.CQ = window.CQ || {};
     return d;
   };
 
-  // 한 주는 월요일 시작
+  // 한 주는 주일 시작 — 주일(일) · 월 · 화 · 수 · 목 · 금 · 토요일
+  // getDay()가 일=0 … 토=6 이므로 그 값만큼 앞으로 물리면 그 주의 주일이 됩니다.
   CQ.weekStartOf = function (dateOrYmd) {
     var d = typeof dateOrYmd === 'string' ? CQ.parseYmd(dateOrYmd) : new Date(dateOrYmd);
-    var monday = (d.getDay() + 6) % 7;
-    return CQ.ymd(CQ.addDays(d, -monday));
+    var sunday = d.getDay();
+    return CQ.ymd(CQ.addDays(d, -sunday));
   };
 
   CQ.weekDays = function (weekStart) {

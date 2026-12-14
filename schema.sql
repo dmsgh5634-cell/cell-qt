@@ -84,7 +84,7 @@ create table if not exists public.prayer_amens (
 
 -- ------------------------------------------------------------ 구역 모임
 create table if not exists public.cell_meeting (
-  week_start  date primary key,                        -- 그 주 월요일
+  week_start  date primary key,                        -- 그 주 주일(일요일)
   title       text not null default '',
   reference   text not null default '',                -- 예: 요한일서 3:19-24
   passage     text not null default '',                -- 함께 읽을 구절
