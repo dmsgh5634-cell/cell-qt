@@ -179,6 +179,8 @@
       var retry = st.el.querySelector('#qtRetry');
       if (retry) retry.addEventListener('click', loadData);
       st.el.querySelector('#qtPlayer').classList.add('hidden');
+      var noState = st.el.querySelector('.qt-done-state');
+      if (noState) noState.classList.add('hidden');
       return;
     }
     if (!st.data) {
@@ -216,6 +218,8 @@
     if (badge) badge.classList.toggle('hidden', !done);
     var hint = st.el.querySelector('#qtDoneHint');
     if (hint) hint.classList.toggle('hidden', done);
+    var stateRow = st.el.querySelector('.qt-done-state');
+    if (stateRow) stateRow.classList.remove('hidden');
     st.el.querySelectorAll('.qt-done-who').forEach(function (who) {
       who.textContent = total ? '함께 완료 ' + count + '/' + total + '명' : '';
     });
