@@ -399,6 +399,7 @@
       if (sameKey) {
         // 같은 파일·같은 구간이 이미 실려 있다 — 위치는 건드리지 않는다
         if (au.readyState >= 1) loaded(true);
+        if (o.autoplay) start();
         return api;
       }
 
@@ -406,11 +407,14 @@
         // 같은 파일이지만 다른 구간(큐티 단계 이동) — 그 구간의 시작이나 기억한 위치로 옮긴다.
         // 듣던 중이면 끊지 않고 새 구간부터 이어 들을 수 있게 그대로 재생을 계속한다
         if (au.readyState >= 1) loaded(false);
-        else if (!au.paused) state.pendingPlay = true;
+        else if (!au.paused || o.autoplay) state.pendingPlay = true;
         return api;
       }
 
       loadTrack();
+      // 메타데이터가 오자마자 재생 — 파일을 바꾸고 바로 play()를 부르면
+      // 아이폰·크롬에서 AbortError로 취소되는 경우가 있어 준비된 뒤에 시작한다
+      if (o.autoplay) state.pendingPlay = true;
       return api;
     };
 

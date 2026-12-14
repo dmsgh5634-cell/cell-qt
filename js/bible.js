@@ -190,7 +190,7 @@
     who.textContent = total ? count + '/' + total + '명' : '';
   }
 
-  function paintBody() {
+  function paintBody(autoplay) {
     var host = st.el.querySelector('#bbBody');
     var chapters = st.data.chapters || [];
     var ch = chapters[st.idx];
@@ -217,7 +217,7 @@
     host.querySelector('#bbNextCh').addEventListener('click', function () { setChapter(st.idx + 1); });
 
     wireCues(host);
-    setupAudio();
+    setupAudio(Boolean(autoplay));
   }
 
   function wireCues(host) {
@@ -229,17 +229,25 @@
     });
   }
 
-  function setChapter(i) {
+  function setChapter(i, opts) {
     var chapters = st.data.chapters || [];
     if (i < 0 || i >= chapters.length || i === st.idx) return;
     st.idx = i;
     paintChips();
-    paintBody();
+    paintBody(Boolean(opts && opts.autoplay));
     var chips = st.el.querySelector('#bbChips');
     if (chips) chips.scrollTop = 0;
+    // 장이 바뀌면 그 장 처음부터 보이게 — 재생 줄(칩+플레이어)이 화면 밖이면 끌어온다
+    var playerCard = st.el.querySelector('#bbPlayer');
+    if (playerCard) {
+      var box = playerCard.getBoundingClientRect();
+      if (box.top < 0 || box.top > window.innerHeight - 120) {
+        playerCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
   }
 
-  function setupAudio() {
+  function setupAudio(autoplay) {
     if (!st.player || !st.date) return;
     var files = (st.cues && st.cues.files) || [];
     var name = files[st.idx];
@@ -259,6 +267,7 @@
       // 자막 타임스탬프의 마지막 끝을 실제 길이로 알려 준다
       duration: cues.length ? cues[cues.length - 1].e : 0,
       resumeKey: 'bible-' + st.date + '-' + st.idx,
+      autoplay: Boolean(autoplay),
       note: (ch ? ch.book + ' ' + ch.chapter + '장' : '') + ' · 글씨를 눌러 그 절부터 들을 수 있어요'
     });
   }
@@ -315,18 +324,52 @@
     }
   }
 
+  /* 한 장을 끝까지 들었을 때 — 읽음 체크하고, 다음 장이 있으면 이어서 자동 재생 */
+  var autoAdvancing = false;
+
   async function onChapterAudioEnd() {
-    if (!st.date) return;
-    if (!isRead(st.idx)) {
-      try {
-        var mask = checkRow().read_mask || 0;
-        await saveRow({ read_mask: mask | (1 << st.idx) });
-        paintChips();
-        paintBody();
-      } catch (err) { /* 조용히 넘어감 */ }
+    if (!st.date || !st.data || autoAdvancing) return;
+    var chapters = st.data.chapters || [];
+    var done = st.idx;                       // 넘어가기 전에 지금 장을 붙잡아 둔다
+    var ch = chapters[done];
+    var label = ch ? ch.book + ' ' + ch.chapter + '장' : '이 장';
+    autoAdvancing = true;
+    try {
+      // 1) 지금 장은 끝까지 들었으니 읽음 체크 (이미 체크돼 있으면 건드리지 않는다)
+      if (me() && !isRead(done)) {
+        try {
+          var mask = checkRow().read_mask || 0;
+          await saveRow({ read_mask: mask | (1 << done) });
+        } catch (err) { /* 저장에 실패해도 듣던 흐름은 끊지 않는다 */ }
+      }
+      if (!st.data) return;                  // 기다리는 사이 자료가 비워졌으면 여기서 멈춘다
+      paintChips();
+      paintBody();
+
+      // 2) 마지막 장이면 여기서 끝 — 다음 장 없이 멈춘다
+      var next = done + 1;
+      if (next >= chapters.length) {
+        CQ.toast(label + '까지 다 들었어요 · 읽음 체크 ✓ · 오늘 ' + chapters.length + '장 완료 🎉');
+        return;
+      }
+
+      var files = (st.cues && st.cues.files) || [];
+      var nextCh = chapters[next];
+      var nextLabel = nextCh ? nextCh.book + ' ' + nextCh.chapter + '장' : '다음 장';
+      if (!files[next]) {
+        setChapter(next);
+        CQ.toast(label + '을 다 들었어요 · 읽음 체크 ✓ · ' + nextLabel + '은 음성이 아직 없어요');
+        return;
+      }
+
+      // 3) 다음 장으로 넘기고 바로 이어서 재생 — 재생은 방금 사용자가 누른 재생의 연장이라
+      //    아이폰 사파리에서도 이어서 틀린다. 처음부터 듣도록 기억된 위치는 지운다.
+      CQ.storeDel('cq_pos_bible-' + st.date + '-' + next);
+      setChapter(next, { autoplay: true });
+      CQ.toast(label + '을 다 들었어요 · 읽음 체크 ✓ · ' + nextLabel + ' 이어서 재생 ▶');
+    } finally {
+      autoAdvancing = false;
     }
-    var ch = st.data.chapters[st.idx];
-    CQ.toast((ch ? ch.book + ' ' + ch.chapter + '장을 다 들었어요' : '다 들었어요') + ' · 읽음 체크 ✓');
   }
 
   CQ.panes = CQ.panes || {};
