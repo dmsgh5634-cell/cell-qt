@@ -492,29 +492,31 @@ h3.title-sm {
 .qt-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .steps {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  margin: 0 -16px 10px;
-  padding: 0 16px 2px;
-  scrollbar-width: none;
+  /* 6개를 6등분해 한 줄에 — 가로 스크롤 없이 아이폰 375px에서도 06 기도까지 다 보인다 */
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0 0 10px;
+  padding: 0;
 }
-.steps::-webkit-scrollbar { display: none; }
 .step {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-faint);
   border-radius: 10px;
-  padding: 6px 10px;
-  font-size: 12.5px;
+  padding: 7px 1px;
+  font-size: 11.5px;
   font-weight: 700;
+  letter-spacing: -0.02em;
   white-space: nowrap;
-  display: inline-flex;
+  min-width: 0;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  flex: none;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
 }
-.step b { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; opacity: 0.8; }
+.step b { font-family: var(--font-mono); font-size: 10px; font-weight: 600; opacity: 0.72; margin-right: 1px; }
 .step.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .step.done { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft); }
 .step.done b { color: var(--accent); }
@@ -621,6 +623,47 @@ h3.title-sm {
   flex: none;
   margin-top: 3px;
 }
+
+/* 5.적용 — 누르면 체크되는 카드 (음성 없는 단계) */
+.apply-list { display: flex; flex-direction: column; gap: 8px; }
+.apply-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.6;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.apply-item:active { background: var(--accent-soft); }
+.apply-box {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1.5px solid var(--line-strong, var(--line));
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: center;
+  color: var(--accent-ink);
+  background: transparent;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.apply-item.on { border-color: var(--accent); background: var(--accent-soft); }
+.apply-item.on .apply-box { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.apply-item.on .apply-text { color: var(--ink); }
+.apply-sum { margin: 8px 0 0; }
 
 .quiz-q { margin-bottom: 18px; }
 .quiz-q:last-child { margin-bottom: 0; }

@@ -1,6 +1,6 @@
 /* ==========================================================================
    탭 1 — 오늘의 큐티
-   01 말씀 · 02 퀴즈 · 03 해설 · 04 교훈 · 05 적용 · 06 기도
+   1.말씀 · 2.퀴즈 · 3.해설 · 4.교훈 · 5.적용 · 6.기도 — 아이폰 375px에서도 한 줄에 다 들어오게
    ========================================================================== */
 (function (CQ) {
   'use strict';
@@ -21,6 +21,7 @@
     step: 0,
     trans: CQ.storeGet('cq_qt_trans', 'modern') || 'modern',
     quiz: {},
+    applyChecks: {},
     cues: null,
     player: null,
     el: null,
@@ -28,6 +29,10 @@
     error: null,
     lastScrollAt: 0
   };
+
+  // 2.퀴즈·5.적용은 들을 음성이 없다 — 이 단계에서는 듣기 플레이어를 감춘다
+  var NO_AUDIO_STEPS = [1, 4];
+  function stepHasAudio(i) { return NO_AUDIO_STEPS.indexOf(i) < 0; }
 
   ['touchmove', 'wheel'].forEach(function (evt) {
     window.addEventListener(evt, function () { st.lastScrollAt = Date.now(); }, { passive: true });
@@ -64,6 +69,7 @@
       if (!entry) throw new Error('큐티 자료를 찾지 못했어요');
       st.data = entry;
       st.quiz = loadQuiz();
+      st.applyChecks = loadApply();
       st.cues = null;
       await loadCues();
     } catch (err) {
@@ -91,6 +97,18 @@
   }
   function saveQuiz() {
     CQ.storeSet(quizStoreKey(), st.quiz);
+  }
+
+  /* 5.적용 체크 — 날짜·구역원마다 이 기기에 저장한다 (cq_apply_<날짜>_<이름>) */
+  function applyStoreKey() {
+    return 'cq_apply_' + st.date + '_' + memberId();
+  }
+  function loadApply() {
+    var saved = CQ.storeGet(applyStoreKey(), null);
+    return (saved && typeof saved === 'object') ? saved : {};
+  }
+  function saveApply() {
+    CQ.storeSet(applyStoreKey(), st.applyChecks);
   }
 
   /* ---------------------------------------------------------------- 그리기 */
@@ -142,6 +160,8 @@
     // 완료 버튼은 06 기도 맨 아래 한 곳뿐이지만, 본문을 다시 그려도 살아 있도록 위임으로 받는다
     container.addEventListener('click', function (event) {
       if (event.target.closest('.qt-done-btn')) toggleDone();
+      var applyBtn = event.target.closest('.apply-item');
+      if (applyBtn) toggleApply(Number(applyBtn.dataset.apply));
     });
     container.querySelector('#qtPrev').addEventListener('click', function () { setStep(st.step - 1); });
     container.querySelector('#qtNext').addEventListener('click', function () { setStep(st.step + 1); });
@@ -236,13 +256,11 @@
     var host = st.el.querySelector('#qtSteps');
     host.innerHTML = STEPS.map(function (s, i) {
       var cls = 'step' + (i === st.step ? ' on' : '');
-      return '<button class="' + cls + '" type="button" data-i="' + i + '">' +
-        '<b>' + CQ.pad(s.n) + '</b>' + s.label + '</button>';
+      // 1.말씀 처럼 번호와 이름을 붙여 쓴다 — 6개가 한 줄에 들어가야 해서 사이를 띄우지 않는다
+      return '<button class="' + cls + '" type="button" data-i="' + i + '" aria-label="' +
+        s.n + '. ' + s.label + '">' +
+        '<b>' + s.n + '.</b>' + s.label + '</button>';
     }).join('');
-    var activeBtn = host.querySelector('.step.on');
-    if (activeBtn && activeBtn.scrollIntoView) {
-      activeBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
-    }
   }
 
   function setStep(i) {
@@ -291,8 +309,8 @@
       if (d.lesson_core) html += '<div class="callout" data-cue="c">' + CQ.esc(d.lesson_core) + '</div>';
       html += '<div class="prose">' + lessonHtml(d.lesson) + '</div>';
     } else if (st.step === 4) {
-      html += '<div class="reader-title"><span class="num">05</span>적용 <span class="faint tiny">오늘 하나만 골라 실천해 보세요</span></div>';
-      html += '<div>' + actionsHtml(d.actions) + '</div>';
+      html += '<div class="reader-title"><span class="num">05</span>적용 <span class="faint tiny">실천한 항목을 눌러 체크해 두세요</span></div>';
+      html += '<div id="applyBox">' + actionsHtml(d.actions) + '</div>';
     } else {
       html += '<div class="reader-title"><span class="num">06</span>기도</div>';
       html += '<div class="prayer-text">' + proseHtml(d.prayer) + '</div>';
@@ -344,13 +362,32 @@
     return out.join('');
   }
 
+  /* 5.적용 — 항목을 누르면 ☐ ↔ ☑ 로 바뀌고 이 기기에 저장된다 (음성이 없는 단계라 ▶ 버튼은 없다) */
   function actionsHtml(actions) {
     if (!actions || !actions.length) return '<p class="faint">적용 항목이 없습니다.</p>';
-    return actions.map(function (act, i) {
-      return '<div class="action-item"><span class="idx">' + (i + 1) + '</span>' +
-        '<span data-cue="a' + i + '">' + CQ.esc(act) + '</span>' +
-        '<span class="cue-jump" data-jump="a' + i + '" role="button" aria-label="이 항목부터 듣기">▶</span></div>';
+    var list = actions.map(function (act, i) {
+      var on = Boolean(st.applyChecks[i]);
+      return '<button class="apply-item' + (on ? ' on' : '') + '" type="button" data-apply="' + i + '"' +
+        ' aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="apply-box" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
+        '<span class="apply-text">' + CQ.esc(act) + '</span>' +
+        '</button>';
     }).join('');
+    var count = actions.filter(function (_, i) { return Boolean(st.applyChecks[i]); }).length;
+    return '<div class="apply-list">' + list + '</div>' +
+      (count
+        ? '<p class="tiny faint apply-sum">오늘 <b>' + count + '</b>개 실천 중이에요</p>'
+        : '<p class="tiny faint apply-sum">눌러서 체크해 두면 이 기기에 기억해 둘게요</p>');
+  }
+
+  function toggleApply(i) {
+    if (!st.data) return;
+    if (st.applyChecks[i]) delete st.applyChecks[i];
+    else st.applyChecks[i] = true;
+    saveApply();
+    // 목록만 다시 그린다 — 스크롤 위치와 읽던 자리를 지키기 위해 본문 전체는 그리지 않는다
+    var box = st.el && st.el.querySelector('#applyBox');
+    if (box) box.innerHTML = actionsHtml(st.data.actions);
   }
 
   /* ---------------------------------------------------------------- 퀴즈 */
@@ -418,6 +455,14 @@
   /* ---------------------------------------------------------------- 음성 */
   function setupAudio() {
     if (!st.player || !st.date) return;
+    var box = st.el && st.el.querySelector('#qtPlayer');
+    var on = stepHasAudio(st.step);
+    if (box) box.classList.toggle('hidden', !on);   // 2.퀴즈·5.적용은 듣기 바를 감춘다
+    if (!on) {
+      // 버튼이 사라지면 멈출 수도 없으니 재생은 멈춘다 — 돌아오면 그 자리에서 '이어 듣기'로 이어진다
+      if (st.player.isPlaying()) st.player.pause();
+      return;
+    }
     var src = (cfg.AUDIO_BASE || 'audio') + '/qt-' + st.date + '.mp3';
     var stepKey = String(st.step);
     var bounds = st.cues && st.cues.chapters ? st.cues.chapters[stepKey] : null;
@@ -430,7 +475,6 @@
       resumeKey: 'qt-' + st.date + '-s' + stepKey,
       note: STEPS[st.step].label + ' 구간' + (hasAudio ? '' : ' · 음성 준비 중')
     });
-    if (st.step === 1) st.player.setNote('퀴즈 단계는 음성이 없어요');
   }
 
   /* ---------------------------------------------------------------- 강조 */
