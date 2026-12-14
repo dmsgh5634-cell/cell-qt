@@ -109,8 +109,12 @@
           '<span class="chip gold hidden" id="qtStale">최근 자료</span>' +
         '</div>' +
         '<div id="qtPlayer" style="margin-top:12px"></div>' +
-        '<div class="spread" style="margin-top:12px">' +
-          '<button class="btn qt-done-btn" id="qtDone" type="button">오늘 큐티 완료</button>' +
+        // 위 카드에는 상태 표시만 둔다 — 완료/취소는 06 기도 맨 아래 버튼에서만 한다
+        '<div class="spread qt-done-state" style="margin-top:12px">' +
+          '<span class="row wrap" style="gap:8px">' +
+            '<span class="chip on hidden" id="qtDoneBadge">✓ 오늘 큐티 완료</span>' +
+            '<span class="tiny faint" id="qtDoneHint">완료는 06 기도 맨 아래에서</span>' +
+          '</span>' +
           '<span class="tiny faint qt-done-who" id="qtDoneWho"></span>' +
         '</div>' +
       '</div>' +
@@ -135,7 +139,7 @@
       if (st.step === 0) paintReader();
     });
 
-    // 완료 버튼은 위 카드와 06 기도 맨 아래 두 곳에 있으므로 한 곳에서 받는다
+    // 완료 버튼은 06 기도 맨 아래 한 곳뿐이지만, 본문을 다시 그려도 살아 있도록 위임으로 받는다
     container.addEventListener('click', function (event) {
       if (event.target.closest('.qt-done-btn')) toggleDone();
     });
@@ -200,13 +204,18 @@
     var done = amDone();
     var total = CQ.state.members.length;
     var count = CQ.state.checks.filter(function (c) { return c.day === CQ.today() && c.qt_done; }).length;
-    // 위 카드와 06 기도 맨 아래 버튼이 늘 같은 상태·문구를 보여 준다
+    // 06 기도 맨 아래 버튼이 상태·문구를 보여 준다
     st.el.querySelectorAll('.qt-done-btn').forEach(function (btn) {
       btn.textContent = done ? '✓ 오늘 큐티 완료' : '오늘 큐티 완료';
       btn.classList.toggle('done', done);
       btn.classList.toggle('btn-primary', !done);
       btn.setAttribute('aria-pressed', done ? 'true' : 'false');
     });
+    // 위 카드는 누를 수 없는 표시만: 완료했으면 작은 배지, 아니면 어디서 완료하는지 안내
+    var badge = st.el.querySelector('#qtDoneBadge');
+    if (badge) badge.classList.toggle('hidden', !done);
+    var hint = st.el.querySelector('#qtDoneHint');
+    if (hint) hint.classList.toggle('hidden', done);
     st.el.querySelectorAll('.qt-done-who').forEach(function (who) {
       who.textContent = total ? '함께 완료 ' + count + '/' + total + '명' : '';
     });
