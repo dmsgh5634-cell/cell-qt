@@ -41,7 +41,7 @@
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "오늘 성경",
+      "name": "오늘 읽은 성경",
       "short_name": "성경",
       "url": "./?tab=bible",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
