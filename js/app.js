@@ -325,8 +325,19 @@
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
+    document.addEventListener('DOMContentLoaded', start);
   } else {
+    start();
+  }
+
+  /* 잠금 → 앱 시작
+     구역 비밀번호가 맞아야 boot()가 돌기 때문에, 잠긴 동안에는 Supabase로
+     자료를 한 번도 요청하지 않습니다. */
+  function start() {
+    if (CQ.Lock && typeof CQ.Lock.gate === 'function') {
+      CQ.Lock.gate(boot);
+      return;
+    }
     boot();
   }
 })(window.CQ);

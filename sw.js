@@ -7,7 +7,7 @@
    없을 때만 캐시로 대신한다.
    ========================================================================== */
 
-var VERSION = 'cell-qt-v11';
+var VERSION = 'cell-qt-v12';
 var SHELL = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ var SHELL = [
   './manifest.json',
   './js/config.js',
   './js/util.js',
+  './js/lock.js',
   './js/db.js',
   './js/audio.js',
   './js/qt.js',

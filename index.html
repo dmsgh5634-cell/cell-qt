@@ -11,6 +11,23 @@
 <meta name="theme-color" content="#141612" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
 
+<!-- 구역 비밀번호 잠금: 화면이 그려지기 전에 먼저 잠글지 정합니다.
+     (잠긴 동안에는 .app 이 아예 그려지지 않아 구역 자료가 한 순간도 보이지 않습니다) -->
+<script>
+(function () {
+  var locked = true;
+  try {
+    var q = String(location.search || '');
+    var demo = /(^|[?&])demo=1(&|$)/.test(q);
+    var force = /(^|[?&])lock=1(&|$)/.test(q);
+    var code = (window.CELL_CONFIG && window.CELL_CONFIG.CELL_PASSCODE) || '1004';
+    var saved = localStorage.getItem('cell_qt_pass_ok_v1');
+    locked = force ? true : (demo ? false : saved !== code);
+  } catch (err) { locked = true; }
+  if (locked) document.documentElement.classList.add('is-locked');
+})();
+</script>
+
 <!-- 아이폰: 홈 화면에 추가하면 앱처럼 전체 화면으로 열립니다 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -27,9 +44,53 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="styles.css?v=20261215-11">
+<link rel="stylesheet" href="styles.css?v=20261215-12">
 </head>
 <body>
+
+<!-- ===== 구역 전용 비밀번호 잠금 화면 ===== -->
+<div class="lock" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+  <div class="lock-inner">
+    <div class="lock-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20.5v-7.2"/>
+          <path d="M12 13.3c-3.3 0-5.7-2.2-5.9-5.3 3.2-.2 5.7 2 5.9 5.3Z"/>
+          <path d="M12 13.3c.2-3.3 2.7-5.5 5.9-5.3-.2 3.1-2.6 5.3-5.9 5.3Z"/>
+        </svg>
+      </span>
+      <span class="lock-brand-sub" id="lockChurch">신복교회 · 함께 읽고, 함께 기도하는 한 주</span>
+    </div>
+
+    <form class="lock-card card" id="lockForm" novalidate>
+      <span class="lock-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="10.4" width="14" height="9.6" rx="2.4"/>
+          <path d="M8.4 10.4V8.1a3.6 3.6 0 0 1 7.2 0v2.3"/>
+          <circle cx="12" cy="15.1" r="1.15" fill="currentColor" stroke="none"/>
+          <path d="M12 16.2v1.6"/>
+        </svg>
+      </span>
+      <div class="kicker">구역 모임</div>
+      <h2 class="lock-title" id="lockTitle">우리 구역</h2>
+      <p class="lock-sub">구역 전용 비밀번호 4자리를 입력해 주세요</p>
+
+      <label class="sr-only" for="lockInput">구역 전용 비밀번호 4자리</label>
+      <input class="lock-input" id="lockInput" name="code" type="tel" inputmode="numeric"
+             autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+             maxlength="4" pattern="[0-9]*" enterkeyhint="done" placeholder="••••"
+             aria-describedby="lockMsg">
+      <p class="lock-msg" id="lockMsg" role="status" aria-live="polite"></p>
+
+      <button class="btn btn-primary btn-block" id="lockBtn" type="button">들어가기</button>
+      <p class="tiny faint lock-help">한 번 넣으면 이 기기에서는 다시 묻지 않아요.</p>
+    </form>
+
+    <div class="lock-dots" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+  </div>
+</div>
 
 <div class="app">
   <header class="appbar">
@@ -133,14 +194,15 @@
   <p style="padding:20px">이 앱은 자바스크립트가 필요합니다. 브라우저 설정에서 자바스크립트를 켜 주세요.</p>
 </noscript>
 
-<script src="js/config.js?v=20261215-11"></script>
-<script src="js/util.js?v=20261215-11"></script>
-<script src="js/db.js?v=20261215-11"></script>
-<script src="js/audio.js?v=20261215-11"></script>
-<script src="js/qt.js?v=20261215-11"></script>
-<script src="js/bible.js?v=20261215-11"></script>
-<script src="js/community.js?v=20261215-11"></script>
-<script src="js/meeting.js?v=20261215-11"></script>
-<script src="js/app.js?v=20261215-11"></script>
+<script src="js/config.js?v=20261215-12"></script>
+<script src="js/util.js?v=20261215-12"></script>
+<script src="js/lock.js?v=20261215-12"></script>
+<script src="js/db.js?v=20261215-12"></script>
+<script src="js/audio.js?v=20261215-12"></script>
+<script src="js/qt.js?v=20261215-12"></script>
+<script src="js/bible.js?v=20261215-12"></script>
+<script src="js/community.js?v=20261215-12"></script>
+<script src="js/meeting.js?v=20261215-12"></script>
+<script src="js/app.js?v=20261215-12"></script>
 </body>
 </html>

@@ -55,6 +55,10 @@
       'Content-Type': 'application/json'
     };
     if (/^eyJ/.test(String(key))) base.Authorization = 'Bearer ' + key;
+    // 구역 비밀번호 — 잠금이 풀린 뒤에만, 사용자가 넣은 번호를 그대로 싣습니다.
+    // passcode_rls.sql(Supabase RLS)을 켜 두면 이 헤더가 없는 요청은 DB에서 막힙니다.
+    var cellCode = (CQ.Lock && typeof CQ.Lock.code === 'function') ? CQ.Lock.code() : '';
+    if (cellCode) base['x-cell-code'] = String(cellCode);
     if (extra) Object.keys(extra).forEach(function (k) { base[k] = extra[k]; });
     return base;
   }
