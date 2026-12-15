@@ -33,18 +33,9 @@ window.CQ = window.CQ || {};
     return new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
   };
 
-  /* 하루가 바뀌는 시각 — 새벽 4시.
-     야간 근무를 마치고 자정을 넘겨 큐티를 마치거나 성경을 읽어도, 00:00~03:59
-     사이에는 아직 '어제'로 기록되게 하려고 경계를 네 시간 뒤로 미룹니다.
-     (00:00 기준으로 두면 날짜가 바뀌는 순간 기록이 두 줄로 갈라집니다) */
-  CQ.DAY_START_HOUR = 4;
-
-  CQ.today = function () {
-    var now = new Date();
-    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (now.getHours() < CQ.DAY_START_HOUR) d.setDate(d.getDate() - 1);
-    return CQ.ymd(d);
-  };
+  /* 하루가 바뀌는 시각 — 자정(00:00).
+     웹앱은 자정이 지나면 그날 기준으로 바뀝니다. */
+  CQ.today = function () { return CQ.ymd(new Date()); };
 
   CQ.addDays = function (date, n) {
     var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
