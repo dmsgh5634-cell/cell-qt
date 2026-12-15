@@ -51,6 +51,8 @@ create table if not exists public.daily_checks (
   extra_chapters integer not null default 0 check (extra_chapters between 0 and 150),
   -- 그 주 주일예배 참석 — 1 = 1부, 2 = 2부, 4 = 저녁 (여러 개 체크 가능, 0~7)
   sunday_mask   integer not null default 0 check (sunday_mask between 0 and 7),
+  -- 그 주 구역모임 참석 여부 (2026-12-16)
+  meeting_done  boolean not null default false,
   worship_done  boolean not null default false,
   updated_at    timestamptz not null default now(),
   primary key (member_id, day)
@@ -67,6 +69,10 @@ alter table public.daily_checks
 alter table public.daily_checks
   add column if not exists sunday_mask integer not null default 0
   check (sunday_mask between 0 and 7);
+
+-- 구역모임 참석 칸 — 출석 탭의 구역모임 체크가 이 칸을 씁니다 (2026-12-16)
+alter table public.daily_checks
+  add column if not exists meeting_done boolean not null default false;
 
 -- ------------------------------------------------------------ 나눔 피드
 create table if not exists public.prayers (

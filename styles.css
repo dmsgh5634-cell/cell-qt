@@ -831,11 +831,11 @@ h3.title-sm {
 .worship-big.on .worship-box { background: var(--accent-ink); border-color: transparent; color: var(--accent); }
 .worship-big.on .worship-box::after { content: '✓'; }
 
-/* 이번 주 주일예배 — 1부 · 2부 · 저녁 (한 줄에 세 개) */
+/* 이번 주 출석 — 1부 · 2부 · 저녁 · 구역모임 (한 줄에 네 개) */
 .sunday-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   margin: 10px 0 0;
 }
 .sd-btn {
@@ -973,8 +973,8 @@ h3.title-sm {
 #pane-attendance .att-tbl td { padding: 7px 0; }
 #pane-community .tbl td { padding: 7px 4px; }
 
-.att-tbl th.att-th { text-align: center; width: 42px; padding-left: 0; padding-right: 0; }
-.att-td { text-align: center; width: 42px; padding: 8px 0; }
+.att-tbl th.att-th { text-align: center; width: 34px; padding-left: 0; padding-right: 0; }
+.att-td { text-align: center; width: 34px; padding: 8px 0; }
 .att-dot {
   display: inline-grid;
   place-items: center;

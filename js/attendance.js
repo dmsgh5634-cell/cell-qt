@@ -24,15 +24,20 @@
       ' aria-label="주일예배 ' + b.label + '">' +
       '<span class="sd-tick" aria-hidden="true"></span>' +
       '<span class="sd-lb">' + b.label + '</span></button>';
-  }).join('');
+  }).join('') +
+    '<button class="sd-btn" type="button" data-meeting="1" aria-pressed="false" aria-label="구역모임">' +
+      '<span class="sd-tick" aria-hidden="true"></span>' +
+      '<span class="sd-lb">구역모임</span></button>';
 
   var st = {
     el: null,
     saving: false,
-    warned: false
+    warned: false,
+    warnedMeeting: false
   };
 
-  var pending = null;     // 화면에 먼저 보여 줄 값 (저장 전)
+  var pending = null;        // 화면에 먼저 보여 줄 sunday_mask
+  var pendingMeeting = null; // 화면에 먼저 보여 줄 meeting_done
 
   function me() { return CQ.state.me; }
   function sundayDay() { return CQ.state.weekStart; }
@@ -47,8 +52,15 @@
     var row = rowOf(sundayDay(), memberId);
     return row ? (Number(row.sunday_mask) || 0) & 7 : 0;
   }
+  function savedMeeting(memberId) {
+    var row = rowOf(sundayDay(), memberId);
+    return row ? Boolean(row.meeting_done) : false;
+  }
   function myMask() {
     return pending === null ? savedMask(me()) : pending;
+  }
+  function myMeeting() {
+    return pendingMeeting === null ? savedMeeting(me()) : pendingMeeting;
   }
   function countOf(mask) {
     return BITS.filter(function (b) { return mask & b.bit; }).length;
@@ -62,9 +74,9 @@
         '<div class="card-head">' +
           '<div style="min-width:0">' +
             '<div class="kicker plain" id="atKicker">이번 주 주일예배</div>' +
-            '<h2 class="card-title" style="margin:2px 0 0">내 주일예배 참석</h2>' +
+            '<h2 class="card-title" style="margin:2px 0 0">내 이번 주 출석</h2>' +
           '</div>' +
-          '<span class="chip" id="atChip">0/3</span>' +
+          '<span class="chip" id="atChip">0/4</span>' +
         '</div>' +
         '<div class="sunday-grid" id="atGrid">' + BUTTONS + '</div>' +
         '<div class="read-note" id="atNote"></div>' +
@@ -82,6 +94,8 @@
       '</div>';
 
     container.querySelector('#atGrid').addEventListener('click', function (event) {
+      var mBtn = event.target.closest('[data-meeting]');
+      if (mBtn) { toggleMeeting(); return; }
       var btn = event.target.closest('[data-sd]');
       if (!btn) return;
       toggle(Number(btn.dataset.sd));
@@ -100,17 +114,18 @@
 
   function paintMine() {
     var mask = myMask();
-    var on = countOf(mask);
+    var mOn = myMeeting();
+    var on = countOf(mask) + (mOn ? 1 : 0);
     el('#atKicker').textContent = '이번 주 · ' + CQ.mdKo(sundayDay()) + ' 주일';
-    el('#atChip').textContent = on + '/3';
+    el('#atChip').textContent = on + '/4';
     el('#atChip').classList.toggle('on', on > 0);
 
     st.el.querySelectorAll('#atGrid .sd-btn').forEach(function (btn) {
-      var bit = Number(btn.dataset.sd);
-      var pressed = Boolean(mask & bit);
+      var isMeet = Boolean(btn.dataset.meeting);
+      var pressed = isMeet ? mOn : Boolean(mask & Number(btn.dataset.sd));
       var label = btn.querySelector('.sd-lb').textContent;
       btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-      btn.setAttribute('aria-label', '주일예배 ' + label + (pressed ? ' · 참석 체크됨' : ' · 참석 안 함'));
+      btn.setAttribute('aria-label', (isMeet ? '' : '주일예배 ') + label + (pressed ? ' · 참석 체크됨' : ' · 참석 안 함'));
     });
 
     var note = el('#atNote');
@@ -119,10 +134,11 @@
     } else if (CQ.DB.supportsSunday && !CQ.DB.supportsSunday()) {
       note.textContent = '아직 저장할 칸이 없어요 — Supabase에서 SQL 한 줄을 실행해 주세요';
     } else if (on === 0) {
-      note.textContent = '참석한 예배를 눌러 주세요 (여러 개도 됩니다)';
+      note.textContent = '참석한 예배나 구역모임을 눌러 주세요 (여러 개도 됩니다)';
     } else {
-      note.textContent = BITS.filter(function (b) { return mask & b.bit; })
-        .map(function (b) { return b.label; }).join(' · ') + ' 참석으로 남겼어요';
+      var labels = BITS.filter(function (b) { return mask & b.bit; }).map(function (b) { return b.label; });
+      if (mOn) labels.push('구역모임');
+      note.textContent = labels.join(' · ') + ' 참석으로 남겼어요';
     }
   }
 
@@ -134,7 +150,8 @@
     var counts = BITS.map(function (b) {
       return members.filter(function (m) { return savedMask(m.id) & b.bit; }).length;
     });
-    var attended = members.filter(function (m) { return savedMask(m.id) !== 0; }).length;
+    var meetingCount = members.filter(function (m) { return savedMeeting(m.id); }).length;
+    var attended = members.filter(function (m) { return savedMask(m.id) !== 0 || savedMeeting(m.id); }).length;
 
     el('#atTableKicker').textContent = '이번 주 · ' + CQ.weekRangeLabel(CQ.state.weekStart);
     el('#atTotal').textContent = attended + '/' + members.length;
@@ -149,9 +166,11 @@
     var html = '<table class="tbl att-tbl"><thead><tr>' +
       '<th>구역원</th>' +
       BITS.map(function (b) { return '<th class="att-th">' + b.label + '</th>'; }).join('') +
+      '<th class="att-th">모임</th>' +
       '</tr></thead><tbody>';
     members.forEach(function (m) {
       var mask = savedMask(m.id);
+      var mOn = savedMeeting(m.id);
       var mine = m.id === me();
       html += '<tr' + (mine ? ' class="me"' : '') + '>' +
         '<td><span class="who-cell">' + CQ.avatarHtml(m) +
@@ -162,15 +181,19 @@
             (on ? ' title="' + CQ.esc(m.name + ' · ' + b.label + ' 참석') + '"' : '') + '>' +
             (on ? '✓' : '–') + '</span></td>';
         }).join('') +
+        '<td class="att-td"><span class="att-dot' + (mOn ? ' on' : '') + '"' +
+          (mOn ? ' title="' + CQ.esc(m.name + ' · 구역모임 참석') + '"' : '') + '>' +
+          (mOn ? '✓' : '–') + '</span></td>' +
         '</tr>';
     });
     html += '</tbody></table>';
     host.innerHTML = html;
 
     el('#atSummary').innerHTML = BITS.map(function (b, i) {
-      return '<span>' + b.label + ' <b>' + counts[i] + '</b>명</span>';
+      return '<span>' + b.label + ' <b>' + counts[i] + '</b></span>';
     }).join('') +
-      '<span>참석 <b>' + attended + '</b>/' + members.length + '명</span>';
+      '<span>모임 <b>' + meetingCount + '</b></span>' +
+      '<span>참석 <b>' + attended + '</b>/' + members.length + '</span>';
   }
 
   /* --------------------------------------------------------------- 동작 */
@@ -189,29 +212,64 @@
     flush();
   }
 
+  function toggleMeeting() {
+    if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    if (CQ.DB.supportsMeeting && !CQ.DB.supportsMeeting()) {
+      if (!st.warnedMeeting) {
+        st.warnedMeeting = true;
+        CQ.toast('구역모임은 Supabase에 SQL 한 줄을 실행하면 저장돼요');
+      }
+      paint();
+      return;
+    }
+    pendingMeeting = !myMeeting();
+    paintMine();
+    flush();
+  }
+
   /* 누른 값을 먼저 보여 주고, 저장은 하나씩 줄 세워 보낸다.
      연타해도 마지막 값이 남고, 실패하면 화면은 저장된 값으로 돌아간다. */
   async function flush() {
     if (st.saving) return;
     st.saving = true;
     try {
-      while (pending !== null) {
+      while (pending !== null || pendingMeeting !== null) {
         var want = pending;
-        if (want === savedMask(me())) { pending = null; paint(); break; }
+        var wantM = pendingMeeting;
+        var payload = { member_id: me(), day: sundayDay() };
+        var needSave = false;
+        if (want !== null && want !== savedMask(me())) {
+          payload.sunday_mask = want;
+          needSave = true;
+        }
+        if (wantM !== null && wantM !== savedMeeting(me())) {
+          payload.meeting_done = wantM;
+          needSave = true;
+        }
+        if (!needSave) {
+          pending = null;
+          pendingMeeting = null;
+          paint();
+          break;
+        }
         try {
-          await CQ.DB.saveCheck({ member_id: me(), day: sundayDay(), sunday_mask: want });
+          await CQ.DB.saveCheck(payload);
           await CQ.refresh();
         } catch (err) {
           pending = null;
+          pendingMeeting = null;
           paint();
-          if (CQ.DB.supportsSunday && !CQ.DB.supportsSunday()) {
+          if (CQ.DB.supportsMeeting && !CQ.DB.supportsMeeting() && wantM !== null) {
+            CQ.toast('구역모임은 칸이 없어 저장하지 못했어요');
+          } else if (CQ.DB.supportsSunday && !CQ.DB.supportsSunday() && want !== null) {
             CQ.toast('주일예배는 칸이 없어 저장하지 못했어요');
           } else {
             CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
           }
           return;
         }
-        if (pending === want) pending = null;   // 저장하는 사이 더 눌렀으면 새 값으로 한 번 더
+        if (pending === want) pending = null;
+        if (pendingMeeting === wantM) pendingMeeting = null;
         paint();
       }
     } finally {

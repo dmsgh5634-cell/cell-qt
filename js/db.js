@@ -37,6 +37,7 @@
      '이 칸은 없는 셈'으로 조용히 넘어가고, 나머지 체크는 그대로 저장합니다. */
   var extraOk = true;                       // false가 되면 extra_chapters 없이 주고받는다
   var sundayOk = true;                      // false가 되면 sunday_mask 없이 주고받는다
+  var meetingOk = true;                     // false가 되면 meeting_done 없이 주고받는다
   var CHECK_COLUMNS = 'member_id,day,qt_done,read_mask,worship_done';
 
   /* 나중에 더한 칸 두 개 — 아직 alter table 전인 프로젝트에서도 앱이 죽지 않게
@@ -54,7 +55,10 @@
   }
 
   function checkColumns() {
-    return CHECK_COLUMNS + (extraOk ? ',extra_chapters' : '') + (sundayOk ? ',sunday_mask' : '');
+    return CHECK_COLUMNS +
+      (extraOk ? ',extra_chapters' : '') +
+      (sundayOk ? ',sunday_mask' : '') +
+      (meetingOk ? ',meeting_done' : '');
   }
 
   function errText(err) {
@@ -75,9 +79,11 @@
      (칸 문제가 아닌 오류면 false — 부르는 쪽이 그대로 알린다) */
   function dropMissingColumn(err) {
     var text = errText(err);
+    if (meetingOk && text.indexOf('meeting_done') >= 0) { meetingOk = false; return true; }
     if (sundayOk && text.indexOf('sunday_mask') >= 0) { sundayOk = false; return true; }
     if (extraOk && text.indexOf('extra_chapters') >= 0) { extraOk = false; return true; }
     if (isMissingColumn(err)) {
+      if (meetingOk) { meetingOk = false; return true; }
       if (sundayOk) { sundayOk = false; return true; }
       if (extraOk) { extraOk = false; return true; }
     }
@@ -180,13 +186,14 @@
         try {
           rows = await rq('/daily_checks?select=' + checkColumns() + tail);
         } catch (err) {
-          // 아직 alter table 전인 칸이 있으면 그 칸만 빼고 다시 (최대 두 번)
-          if (tries++ >= 2 || !dropMissingColumn(err)) throw err;
+          // 아직 alter table 전인 칸이 있으면 그 칸만 빼고 다시 (최대 세 번)
+          if (tries++ >= 3 || !dropMissingColumn(err)) throw err;
         }
       }
       return (rows || []).map(function (r) {
         r.extra_chapters = Number(r.extra_chapters) || 0;
         r.sunday_mask = Number(r.sunday_mask) || 0;
+        r.meeting_done = Boolean(r.meeting_done);
         return r;
       });
     },
@@ -198,10 +205,11 @@
           headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
         });
       }
-      for (var attempt = 0; attempt < 3; attempt++) {
+      for (var attempt = 0; attempt < 4; attempt++) {
         var body = Object.assign({}, row);
         if (!extraOk) delete body.extra_chapters;
         if (!sundayOk) delete body.sunday_mask;
+        if (!meetingOk) delete body.meeting_done;
         try {
           await put(body);
           return row;                    // 없는 칸만 빼고 나머지 체크는 저장됐다
@@ -371,7 +379,8 @@
       }).map(function (c) {
         return Object.assign({}, c, {
           extra_chapters: Number(c.extra_chapters) || 0,
-          sunday_mask: Number(c.sunday_mask) || 0
+          sunday_mask: Number(c.sunday_mask) || 0,
+          meeting_done: Boolean(c.meeting_done)
         });
       });
     },
@@ -557,6 +566,8 @@
     supportsExtra: function () { return extraOk; },
     // '주일예배(1부·2부·저녁)' 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsSunday: function () { return sundayOk; },
+    // '구역모임 참석' 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsMeeting: function () { return meetingOk; },
     // prayers.answered_at 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsAnswered: function () { return answeredOk; },
     // cell_meeting.photos 칸을 서버가 받아 주는지 (alter table 전이면 false)
