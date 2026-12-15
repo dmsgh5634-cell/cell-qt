@@ -154,6 +154,7 @@
 
   function showTab(id) {
     app.tab = id;
+    try { sessionStorage.setItem('cq_tab', id); } catch (err) {}
     document.querySelectorAll('.tab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === id);
     });
@@ -263,7 +264,12 @@
     var startTab = 'qt';
     try {
       var t = new URLSearchParams(location.search).get('tab');
-      if (TABS.some(function (x) { return x.id === t; })) startTab = t;
+      if (TABS.some(function (x) { return x.id === t; })) {
+        startTab = t;
+      } else {
+        var savedTab = sessionStorage.getItem('cq_tab');
+        if (TABS.some(function (x) { return x.id === savedTab; })) startTab = savedTab;
+      }
     } catch (err) { startTab = 'qt'; }
 
     var sheetClose = document.getElementById('sheetCloseBtn');
