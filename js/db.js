@@ -27,17 +27,46 @@
   function nowIso() { return new Date().toISOString(); }
   function fail(message) { var err = new Error(message); err.friendly = true; throw err; }
 
-  /* daily_checks.extra_chapters (오늘 따로 읽은 장수)
+  /* daily_checks 의 '나중에 생긴 칸' 두 개
      ------------------------------------------------------------------
-     이 칸은 나중에 생긴 칸이라, Supabase에서 alter table을 아직 안 돌렸으면
+       extra_chapters : 그날 따로 읽은 성경 장수
+       sunday_mask    : 그 주 주일예배 참석 (1 = 1부, 2 = 2부, 4 = 저녁 / 중복 가능)
+
+     둘 다 나중에 더한 칸이라, Supabase에서 alter table을 아직 안 돌렸으면
      서버가 42703(칸 없음)으로 되돌려 줍니다. 그때는 앱이 죽지 않고
      '이 칸은 없는 셈'으로 조용히 넘어가고, 나머지 체크는 그대로 저장합니다. */
   var extraOk = true;                       // false가 되면 extra_chapters 없이 주고받는다
+  var sundayOk = true;                      // false가 되면 sunday_mask 없이 주고받는다
+  var CHECK_COLUMNS = 'member_id,day,qt_done,read_mask,worship_done';
+
   function isMissingColumn(err, column) {
     if (!err) return false;
     var code = String(err.code || '');
     var msg = String(err.detail || '') + ' ' + String(err.serverMessage || '') + ' ' + String(err.message || '');
     return code === '42703' || (column && msg.indexOf(column) >= 0 && /does not exist|없/.test(msg));
+  }
+
+  function checkColumns() {
+    return CHECK_COLUMNS + (extraOk ? ',extra_chapters' : '') + (sundayOk ? ',sunday_mask' : '');
+  }
+
+  function errText(err) {
+    if (!err) return '';
+    return String(err.detail || '') + ' ' + String(err.serverMessage || '') + ' ' + String(err.message || '');
+  }
+
+  /* 42703을 받았을 때 어느 칸이 없는지 가려내 그 칸만 끈다.
+     메시지에 칸 이름이 있으면 그 칸, 없으면 있는 칸부터 하나씩 줄여 본다.
+     (칸 문제가 아닌 오류면 false — 부르는 쪽이 그대로 알린다) */
+  function dropMissingColumn(err) {
+    var text = errText(err);
+    if (sundayOk && text.indexOf('sunday_mask') >= 0) { sundayOk = false; return true; }
+    if (extraOk && text.indexOf('extra_chapters') >= 0) { extraOk = false; return true; }
+    if (isMissingColumn(err)) {
+      if (sundayOk) { sundayOk = false; return true; }
+      if (extraOk) { extraOk = false; return true; }
+    }
+    return false;
   }
 
   /* 모임 자료에는 악보 사진(base64, 수백 KB)이 들어갈 수 있습니다.
@@ -130,20 +159,19 @@
     },
     checks: async function (weekStart, weekEnd) {
       var tail = '&day=gte.' + weekStart + '&day=lte.' + weekEnd + '&order=day.asc';
-      var rows;
-      if (extraOk) {
+      var rows = null;
+      var tries = 0;
+      while (rows === null) {
         try {
-          rows = await rq('/daily_checks?select=member_id,day,qt_done,read_mask,worship_done,extra_chapters' + tail);
+          rows = await rq('/daily_checks?select=' + checkColumns() + tail);
         } catch (err) {
-          if (!isMissingColumn(err, 'extra_chapters')) throw err;
-          extraOk = false;                 // 아직 alter table 전 — 이 칸 없이 계속 간다
+          // 아직 alter table 전인 칸이 있으면 그 칸만 빼고 다시 (최대 두 번)
+          if (tries++ >= 2 || !dropMissingColumn(err)) throw err;
         }
-      }
-      if (!extraOk || !rows) {
-        rows = await rq('/daily_checks?select=member_id,day,qt_done,read_mask,worship_done' + tail);
       }
       return (rows || []).map(function (r) {
         r.extra_chapters = Number(r.extra_chapters) || 0;
+        r.sunday_mask = Number(r.sunday_mask) || 0;
         return r;
       });
     },
@@ -155,22 +183,18 @@
           headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
         });
       }
-      if (!extraOk) {
-        var plain = Object.assign({}, row);
-        delete plain.extra_chapters;
-        await put(plain);
-        return row;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        var body = Object.assign({}, row);
+        if (!extraOk) delete body.extra_chapters;
+        if (!sundayOk) delete body.sunday_mask;
+        try {
+          await put(body);
+          return row;                    // 없는 칸만 빼고 나머지 체크는 저장됐다
+        } catch (err) {
+          if (!dropMissingColumn(err)) throw err;
+        }
       }
-      try {
-        await put(row);
-      } catch (err) {
-        if (!isMissingColumn(err, 'extra_chapters')) throw err;
-        extraOk = false;
-        var rest = Object.assign({}, row);
-        delete rest.extra_chapters;
-        await put(rest);                       // 나머지 체크는 저장하고, 장수만 못 남긴다
-      }
-      return row;
+      throw new Error('저장하지 못했어요');
     },
     prayers: async function (limit) {
       var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at,prayer_amens(member_id)' +
@@ -270,7 +294,10 @@
       return readList(K.checks).filter(function (c) {
         return c.day >= weekStart && c.day <= weekEnd;
       }).map(function (c) {
-        return Object.assign({}, c, { extra_chapters: Number(c.extra_chapters) || 0 });
+        return Object.assign({}, c, {
+          extra_chapters: Number(c.extra_chapters) || 0,
+          sunday_mask: Number(c.sunday_mask) || 0
+        });
       });
     },
     saveCheck: async function (row) {
@@ -414,6 +441,8 @@
 
     // '오늘 따로 읽은 장수' 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsExtra: function () { return extraOk; },
+    // '주일예배(1부·2부·저녁)' 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsSunday: function () { return sundayOk; },
 
     onChange: function (cb) { listeners.push(cb); },
 

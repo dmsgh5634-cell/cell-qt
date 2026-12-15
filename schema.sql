@@ -6,7 +6,7 @@
 --
 --  표 다섯 개
 --    members        구역원 이름
---    daily_checks   구역원 × 날짜 : 큐티 완료 · 읽은 장(비트마스크) · 가정예배
+--    daily_checks   구역원 × 날짜 : 큐티 완료 · 읽은 장(비트마스크) · 가정예배 · 주일예배
 --    prayers        묵상 / 기도제목 나눔
 --    prayer_amens   '함께 기도해요' 누가 눌렀는지
 --    cell_meeting   주별 구역 모임 말씀·나눔 질문·찬양 (week_start가 기본키)
@@ -49,6 +49,8 @@ create table if not exists public.daily_checks (
   read_mask     integer not null default 0 check (read_mask between 0 and 31),
   -- '오늘 따로 읽은 성경' 장수 — 가정예배 5장과 별도로 더 읽은 장 (0~150)
   extra_chapters integer not null default 0 check (extra_chapters between 0 and 150),
+  -- 그 주 주일예배 참석 — 1 = 1부, 2 = 2부, 4 = 저녁 (여러 개 체크 가능, 0~7)
+  sunday_mask   integer not null default 0 check (sunday_mask between 0 and 7),
   worship_done  boolean not null default false,
   updated_at    timestamptz not null default now(),
   primary key (member_id, day)
@@ -60,6 +62,11 @@ create index if not exists daily_checks_day_idx on public.daily_checks (day);
 alter table public.daily_checks
   add column if not exists extra_chapters integer not null default 0
   check (extra_chapters between 0 and 150);
+
+-- 주일예배(1부·2부·저녁) 칸 — 성경 탭의 주일예배 체크가 이 칸을 씁니다 (2026-12-15)
+alter table public.daily_checks
+  add column if not exists sunday_mask integer not null default 0
+  check (sunday_mask between 0 and 7);
 
 -- ------------------------------------------------------------ 나눔 피드
 create table if not exists public.prayers (

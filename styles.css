@@ -812,6 +812,47 @@ h3.title-sm {
 .worship-big.on .worship-box { background: var(--accent-ink); border-color: transparent; color: var(--accent); }
 .worship-big.on .worship-box::after { content: '✓'; }
 
+/* 이번 주 주일예배 — 1부 · 2부 · 저녁 (한 줄에 세 개) */
+.sunday-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 2px;
+}
+.sd-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 62px;
+  padding: 10px 4px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.sd-btn:active { transform: scale(0.96); }
+.sd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sd-btn .sd-tick {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.sd-btn[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.sd-btn[aria-pressed="true"] .sd-tick { background: var(--accent-ink); border-color: transparent; color: var(--accent); }
+.sd-btn[aria-pressed="true"] .sd-tick::after { content: '✓'; }
+
 .wk-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -872,6 +913,31 @@ h3.title-sm {
 .tbl tr.me td:last-child { border-radius: 0 9px 9px 0; }
 .who-cell { display: flex; align-items: center; gap: 7px; }
 .who-cell .nm { font-weight: 600; }
+
+/* 구역 현황 — 이름 아래 이번 주 주일예배 배지 (참석한 예배만) */
+.sd-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 4px;
+  padding-left: 29px;               /* 아바타(22) + 간격(7) */
+}
+.sd-badge {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 3px 5px 2px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.sd-badge.none {
+  background: transparent;
+  color: var(--ink-faint);
+  border: 1px solid var(--line);
+  font-weight: 600;
+}
 
 .dots { display: flex; gap: 3px; justify-content: flex-end; }
 .dots .d {

@@ -28,6 +28,26 @@
   }
 
   /* ------------------------------------------------------------ 현황 집계 */
+  function sundayMaskOf(rows) {
+    var row = rows.find(function (r) { return r.day === CQ.state.weekStart; });
+    return row ? (Number(row.sunday_mask) || 0) & 7 : 0;
+  }
+  /* 이번 주 주일예배 배지 — 참석한 예배만 채워 보이고, 없으면 '–' */
+  function sundayBadges(mask) {
+    var labels = [];
+    if (mask & 1) labels.push('1부');
+    if (mask & 2) labels.push('2부');
+    if (mask & 4) labels.push('저녁');
+    var title = '이번 주 주일예배 ' + (labels.length ? labels.join(' · ') : '기록 없음');
+    if (!labels.length) {
+      return '<span class="sd-badges" title="' + CQ.esc(title) + '">' +
+        '<span class="sd-badge none">–</span></span>';
+    }
+    return '<span class="sd-badges" title="' + CQ.esc(title) + '">' +
+      labels.map(function (t) { return '<span class="sd-badge">' + t + '</span>'; }).join('') +
+      '</span>';
+  }
+
   function weekRows() {
     var days = CQ.weekDays(CQ.state.weekStart);
     var today = CQ.today();
@@ -44,16 +64,19 @@
         if (r.qt_done) qtDays++;
         if (r.day === today) todayRow = r;
       });
+      var sunday = sundayMaskOf(rows);
       return {
         member: m,
         chapters: chapters,
         worship: worship,
         qtDays: qtDays,
+        sunday: sunday,
         todayDone: Boolean(todayRow && todayRow.qt_done),
         isMe: m.id === me(),
         days: days.map(function (d) {
           var row = rows.find(function (r) { return r.day === d; });
-          return row && (row.qt_done || (row.read_mask || 0) || Number(row.extra_chapters) || row.worship_done) ? row : null;
+          return row && (row.qt_done || (row.read_mask || 0) || Number(row.extra_chapters) ||
+            Number(row.sunday_mask) || row.worship_done) ? row : null;
         })
       };
     }).sort(function (a, b) {
@@ -166,7 +189,8 @@
     rows.forEach(function (r) {
       html += '<tr' + (r.isMe ? ' class="me"' : '') + '>' +
         '<td><span class="who-cell">' + CQ.avatarHtml(r.member) +
-        '<span class="nm">' + CQ.esc(r.member.name) + (r.isMe ? ' <span class="tiny faint">나</span>' : '') + '</span></span></td>' +
+        '<span class="nm">' + CQ.esc(r.member.name) + (r.isMe ? ' <span class="tiny faint">나</span>' : '') + '</span></span>' +
+        sundayBadges(r.sunday) + '</td>' +
         '<td class="num-cell">' + r.chapters + '<small>장</small></td>' +
         '<td class="num-cell">' + r.worship + '<small>/7</small></td>' +
         '<td>' + (r.todayDone ? '<span class="chip on" style="padding:2px 7px">✓</span>' : '<span class="faint tiny">–</span>') + '</td>' +
@@ -186,10 +210,15 @@
     var totalCh = rows.reduce(function (s, r) { return s + r.chapters; }, 0);
     var totalWorship = rows.reduce(function (s, r) { return s + r.worship; }, 0);
     var qtToday = rows.filter(function (r) { return r.todayDone; }).length;
+    var sundayCounts = [1, 2, 4].map(function (bit) {
+      return rows.filter(function (r) { return r.sunday & bit; }).length;
+    });
     st.el.querySelector('#cmSummary').innerHTML =
       '<span>이번 주 성경 <b>' + totalCh + '</b>장</span>' +
       '<span>가정예배 <b>' + totalWorship + '</b>/' + (rows.length * 7) + '</span>' +
-      '<span>오늘 큐티 <b>' + qtToday + '</b>/' + rows.length + '</span>';
+      '<span>오늘 큐티 <b>' + qtToday + '</b>/' + rows.length + '</span>' +
+      '<span>주일 1부 <b>' + sundayCounts[0] + '</b> · 2부 <b>' + sundayCounts[1] +
+      '</b> · 저녁 <b>' + sundayCounts[2] + '</b></span>';
   }
 
   function paintFeed() {
