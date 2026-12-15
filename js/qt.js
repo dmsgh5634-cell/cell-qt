@@ -39,7 +39,11 @@
   });
 
   function memberId() { return CQ.state.me; }
-  function checkRow() { return CQ.state.checkFor(memberId(), CQ.today()); }
+  // 완료 기록은 '화면에 띄워 둔 큐티 자료의 날짜'에 남긴다.
+  // 새벽 4시를 넘겼는데 그날 큐티가 아직 안 올라와 어제 자료를 보고 있어도
+  // 누르는 순간 날짜가 어긋나지 않게 하려는 것입니다.
+  function qtDay() { return st.date || CQ.today(); }
+  function checkRow() { return CQ.state.checkFor(memberId(), qtDay()); }
   function amDone() { var row = checkRow(); return Boolean(row && row.qt_done); }
 
   /* ---------------------------------------------------------------- 데이터 */
@@ -226,7 +230,7 @@
     if (!st.el) return;
     var done = amDone();
     var total = CQ.state.members.length;
-    var count = CQ.state.checks.filter(function (c) { return c.day === CQ.today() && c.qt_done; }).length;
+    var count = CQ.state.checks.filter(function (c) { return c.day === qtDay() && c.qt_done; }).length;
     // 06 기도 맨 아래 버튼이 상태·문구를 보여 준다
     st.el.querySelectorAll('.qt-done-btn').forEach(function (btn) {
       btn.textContent = done ? '✓ 오늘 큐티 완료' : '오늘 큐티 완료';
@@ -522,7 +526,7 @@
     var me = memberId();
     if (!me) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
     saving = true;
-    var day = CQ.today();
+    var day = qtDay();
     var row = CQ.state.checkFor(me, day) || { member_id: me, day: day, qt_done: false, read_mask: 0, worship_done: false };
     var next = !row.qt_done;
     row.qt_done = next;
