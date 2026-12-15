@@ -5,11 +5,14 @@
   'use strict';
 
   var cfg = window.CELL_CONFIG || {};
+  /* 여섯 탭 — 순서 그대로 하단 바에 놓입니다 (폰 한 줄에 들어가는 순서). */
   var TABS = [
     { id: 'qt', label: '큐티', icon: '<path d="M12 7.2c-1.7-1.2-3.9-1.7-6.3-1.7v12.2c2.4 0 4.6.5 6.3 1.7 1.7-1.2 3.9-1.7 6.3-1.7V5.5c-2.4 0-4.6.5-6.3 1.7Z"/><path d="M12 7.2v12.2"/>' },
     { id: 'bible', label: '성경', icon: '<path d="M6.6 5.2A1.6 1.6 0 0 1 8.2 3.6h9.2v15.1H8.6a2 2 0 0 0-2 2V5.2Z"/><path d="M17.4 18.7v1.7H8.6"/>' },
     { id: 'community', label: '나눔', icon: '<circle cx="9.2" cy="8.4" r="2.8"/><path d="M3.9 19.2c0-2.8 2.4-4.8 5.3-4.8s5.3 2 5.3 4.8"/><circle cx="16.8" cy="9.6" r="2.1"/><path d="M15.9 14.8c2.4.1 4.2 1.8 4.2 4.4"/>' },
-    { id: 'meeting', label: '모임', icon: '<path d="M12 3.4c2.5 3.1 4.7 5.4 4.7 8.5a4.7 4.7 0 1 1-9.4 0c0-1.4.5-2.7 1.4-3.9.4 1.2 1 1.9 1.8 2.3-.7-2.5-.2-4.8 1.5-6.9Z"/>' }
+    { id: 'prayer', label: '기도제목', icon: '<path d="M12 20.4c-3.3-2.3-6.6-4.7-6.6-8.4A3.7 3.7 0 0 1 12 9.4a3.7 3.7 0 0 1 6.6 2.6c0 3.7-3.3 6.1-6.6 8.4Z"/>' },
+    { id: 'meeting', label: '모임', icon: '<path d="M12 3.4c2.5 3.1 4.7 5.4 4.7 8.5a4.7 4.7 0 1 1-9.4 0c0-1.4.5-2.7 1.4-3.9.4 1.2 1 1.9 1.8 2.3-.7-2.5-.2-4.8 1.5-6.9Z"/>' },
+    { id: 'attendance', label: '출석', icon: '<rect x="4.2" y="5.4" width="15.6" height="14.4" rx="3"/><path d="M8.4 3.6v3.2M15.6 3.6v3.2"/><path d="M8.7 12.6l2.2 2.2 4.4-4.4"/>' }
   ];
 
   var app = {
@@ -23,7 +26,8 @@
   CQ.state = CQ.state || {};
   CQ.state.members = [];
   CQ.state.checks = [];
-  CQ.state.prayers = [];
+  CQ.state.prayers = [];       // 기도제목 피드 (prayers.kind = 'prayer')
+  CQ.state.meditations = [];   // 묵상 피드   (prayers.kind = 'meditation')
   CQ.state.meeting = null;
   CQ.state.me = null;
   CQ.state.weekStart = CQ.weekStartOf(CQ.today());
@@ -55,16 +59,20 @@
       var week = CQ.weekStartOf(CQ.today());
       CQ.state.weekStart = week;
       var weekEnd = CQ.weekEndOf(week);
+      // 나눔(묵상)과 기도제목은 각 탭이 자기 글만 받는다 — 한 종류가 많아도
+      // 다른 종류의 최근 글이 밀려나지 않는다 (저장 표는 그대로 prayers 하나).
       var out = await Promise.all([
         CQ.DB.members(),
         CQ.DB.checks(week, weekEnd),
-        CQ.DB.prayers(80),
+        CQ.DB.prayers(40, 'meditation'),
+        CQ.DB.prayers(40, 'prayer'),
         CQ.DB.meeting(week)
       ]);
       CQ.state.members = out[0] || [];
       CQ.state.checks = out[1] || [];
-      CQ.state.prayers = out[2] || [];
-      CQ.state.meeting = out[3] || null;
+      CQ.state.meditations = out[2] || [];
+      CQ.state.prayers = out[3] || [];
+      CQ.state.meeting = out[4] || null;
       CQ.setupError = null;
 
       if (!CQ.state.me) {

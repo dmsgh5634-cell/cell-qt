@@ -196,9 +196,12 @@
       }
       throw new Error('저장하지 못했어요');
     },
-    prayers: async function (limit) {
+    // kind 를 주면 그 종류(meditation · prayer)만 받는다 — 나눔 탭과 기도제목 탭이
+    // 서로의 글에 밀리지 않고 각자의 최근 글을 그대로 보여 주기 위해서다.
+    prayers: async function (limit, kind) {
       var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at,prayer_amens(member_id)' +
-        '&order=created_at.desc&limit=' + (limit || 60));
+        '&order=created_at.desc&limit=' + (limit || 60) +
+        (kind ? '&kind=eq.' + encodeURIComponent(kind) : ''));
       return (rows || []).map(function (r) {
         return {
           id: r.id,
@@ -311,9 +314,10 @@
       CQ.storeSet(K.checks, list);
       return row;
     },
-    prayers: async function (limit) {
+    prayers: async function (limit, kind) {
       var amens = CQ.storeGet(K.amens, {});
       var list = readList(K.prayers).slice();
+      if (kind) list = list.filter(function (p) { return p.kind === kind; });
       list.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
       return list.slice(0, limit || 60).map(function (p) {
         return Object.assign({}, p, { amen_by: amens[p.id] || [] });
@@ -432,7 +436,7 @@
     removeMember: function (id) { return impl.removeMember(id); },
     checks: function (weekStart, weekEnd) { return impl.checks(weekStart, weekEnd); },
     saveCheck: function (row) { return impl.saveCheck(row); },
-    prayers: function (limit) { return impl.prayers(limit); },
+    prayers: function (limit, kind) { return impl.prayers(limit, kind); },
     addPrayer: function (row) { return impl.addPrayer(row); },
     deletePrayer: function (id) { return impl.deletePrayer(id); },
     setAmen: function (prayerId, memberId, on) { return impl.setAmen(prayerId, memberId, on); },

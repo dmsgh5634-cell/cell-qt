@@ -11,8 +11,9 @@
      −  : extra_chapters 가 있으면 하나 줄이고,
           없으면 read_mask 의 가장 높은 비트를 끈다 (0장까지 막힘없이)
 
-   이번 주 주일예배(1부·2부·저녁)는 그 주 주일(weekStart) 줄의 sunday_mask 에
-   비트로 남긴다 (1 = 1부, 2 = 2부, 4 = 저녁). 날짜를 골라도 늘 그 주 주일 줄을 쓴다.
+   이번 주 주일예배(1부·2부·저녁) 체크는 `출석` 탭(js/attendance.js)이 맡는다 —
+   같은 daily_checks 줄의 sunday_mask 를 쓰지만, 이 탭은 그 칸을 건드리지 않고
+   저장할 때 지금 값을 그대로 함께 보낸다(덮어쓰지 않도록).
    ========================================================================== */
 (function (CQ) {
   'use strict';
@@ -21,24 +22,11 @@
     el: null,
     day: CQ.today(),      // 지금 기록하는 날 (기본: 오늘)
     saving: false,        // 저장 줄이 도는 중인지
-    warned: false,        // '칸이 없다' 안내는 한 번만
-    warnedSunday: false
+    warned: false         // '칸이 없다' 안내는 한 번만
   };
 
   var pending = {};       // day -> { mask, extra, sunday }  화면에 먼저 보여 주고 저장은 뒤따라
   var queue = [];         // 저장할 날짜 (누른 순서대로 하나씩)
-
-  var SUNDAY_BITS = [
-    { bit: 1, label: '1부' },
-    { bit: 2, label: '2부' },
-    { bit: 4, label: '저녁' }
-  ];
-  var SD_BUTTONS = SUNDAY_BITS.map(function (b) {
-    return '<button class="sd-btn" type="button" data-sd="' + b.bit + '" aria-pressed="false"' +
-      ' aria-label="주일예배 ' + b.label + '">' +
-      '<span class="sd-tick" aria-hidden="true"></span>' +
-      '<span class="sd-lb">' + b.label + '</span></button>';
-  }).join('');
 
   function me() { return CQ.state.me; }
   function today() { return CQ.today(); }
@@ -81,13 +69,6 @@
   }
   function weekDays() { return CQ.weekDays(CQ.state.weekStart); }
 
-  // 주일예배는 날짜와 상관없이 그 주 주일 줄에
-  function sundayDay() { return CQ.state.weekStart; }
-  function sundayMask() { return shown(sundayDay()).sunday & 7; }
-  function sundayCount(mask) {
-    return SUNDAY_BITS.filter(function (b) { return mask & b.bit; }).length;
-  }
-
   /* --------------------------------------------------------------- 그리기 */
   function render(container) {
     st.el = container;
@@ -116,19 +97,6 @@
       '</div>' +
       '<div class="card">' +
         '<div class="card-head">' +
-          '<div style="min-width:0">' +
-            '<div class="kicker plain" id="sdKicker">이번 주 주일예배</div>' +
-            '<h2 class="card-title">주일예배 참석</h2>' +
-          '</div>' +
-          '<span class="chip" id="sdChip">0/3</span>' +
-        '</div>' +
-        '<div class="sunday-grid" id="sdGrid">' +
-          SD_BUTTONS +
-        '</div>' +
-        '<div class="read-note" id="sdNote"></div>' +
-      '</div>' +
-      '<div class="card">' +
-        '<div class="card-head">' +
           '<div>' +
             '<div class="kicker plain" id="wkRange">이번 주</div>' +
             '<h2 class="card-title">내 기록</h2>' +
@@ -144,11 +112,6 @@
     container.querySelector('#rdPlus').addEventListener('click', function () { bump(1); });
     container.querySelector('#rdWorship').addEventListener('click', toggleWorship);
     container.querySelector('#rdToday').addEventListener('click', function () { selectDay(today()); });
-    container.querySelector('#sdGrid').addEventListener('click', function (event) {
-      var btn = event.target.closest('[data-sd]');
-      if (!btn) return;
-      toggleSunday(Number(btn.dataset.sd));
-    });
     container.querySelector('#wkGrid').addEventListener('click', function (event) {
       var btn = event.target.closest('[data-day]');
       if (!btn || btn.disabled) return;
@@ -165,7 +128,6 @@
     // 주가 바뀌었거나 이번 주 밖 날짜가 남아 있으면 오늘로 돌아온다
     if (weekDays().indexOf(st.day) < 0) st.day = today();
     paintRecord();
-    paintSunday();
     paintWeek();
   }
 
@@ -200,46 +162,6 @@
     var members = CQ.state.members.length;
     var done = CQ.state.checks.filter(function (c) { return c.day === day && c.worship_done; }).length;
     el('#rdWho').textContent = members ? '우리 구역 가정예배 ' + done + '/' + members + '명' : '';
-  }
-
-  /* 이번 주 주일예배 — 1부 · 2부 · 저녁 (그 주 주일 줄의 sunday_mask) */
-  function paintSunday() {
-    if (!el('#sdGrid')) return;
-    var day = sundayDay();
-    var mask = sundayMask();
-    var on = sundayCount(mask);
-
-    el('#sdKicker').textContent = '이번 주 · ' + CQ.mdKo(day) + ' 주일';
-    el('#sdChip').textContent = on + '/3';
-    el('#sdChip').classList.toggle('on', on > 0);
-
-    st.el.querySelectorAll('#sdGrid .sd-btn').forEach(function (btn) {
-      var bit = Number(btn.dataset.sd);
-      var pressed = Boolean(mask & bit);
-      var label = btn.querySelector('.sd-lb').textContent;
-      btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-      btn.setAttribute('aria-label', '주일예배 ' + label + (pressed ? ' · 참석 체크됨' : ' · 참석 안 함'));
-    });
-
-    var note = el('#sdNote');
-    if (!me()) {
-      note.textContent = '먼저 오른쪽 위에서 내 이름을 골라 주세요';
-    } else if (CQ.DB.supportsSunday && !CQ.DB.supportsSunday()) {
-      note.textContent = '아직 저장할 칸이 없어요 — Supabase에서 SQL 한 줄을 실행해 주세요';
-    } else if (on === 0) {
-      note.textContent = '참석한 예배를 눌러 주세요 (여러 개도 됩니다)';
-    } else if (CQ.state.members.length) {
-      var counts = SUNDAY_BITS.map(function (b) {
-        var n = CQ.state.checks.filter(function (c) {
-          return c.day === day && (Number(c.sunday_mask) || 0) & b.bit;
-        }).length;
-        return b.label + ' ' + n + '명';
-      });
-      note.textContent = '우리 구역 ' + counts.join(' · ');
-    } else {
-      note.textContent = SUNDAY_BITS.filter(function (b) { return mask & b.bit; })
-        .map(function (b) { return b.label; }).join(' · ') + ' 참석으로 남겼어요';
-    }
   }
 
   function paintWeek() {
@@ -360,20 +282,10 @@
           if (CQ.DB.supportsExtra && !CQ.DB.supportsExtra()) {
             st.warned = true;
             CQ.toast('따로 읽은 장수는 칸이 없어 저장하지 못했어요');
-          } else if (CQ.DB.supportsSunday && !CQ.DB.supportsSunday()) {
-            CQ.toast('주일예배는 칸이 없어 저장하지 못했어요');
           } else {
             CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
           }
           return;
-        }
-
-        // 없는 칸만 빼고 저장됐으면 그 사실을 한 번 알려 준다
-        if (want.sunday !== saved.sunday && CQ.DB.supportsSunday && !CQ.DB.supportsSunday()) {
-          if (!st.warnedSunday) {
-            st.warnedSunday = true;
-            CQ.toast('주일예배는 Supabase에 칸을 만들면 저장돼요');
-          }
         }
 
         // 저장하는 사이에 더 눌렀으면 그 값으로 한 번 더 저장한다
@@ -403,26 +315,6 @@
     } catch (err) {
       CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
     }
-  }
-
-  /* 주일예배 토글 — 날짜와 상관없이 이번 주 주일 줄에 남긴다 */
-  function toggleSunday(bit) {
-    if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
-    if (CQ.DB.supportsSunday && !CQ.DB.supportsSunday()) {
-      if (!st.warnedSunday) {
-        st.warnedSunday = true;
-        CQ.toast('주일예배는 Supabase에 칸을 만들면 저장돼요');
-      }
-      paint();
-      return;
-    }
-    var day = sundayDay();
-    var v = shown(day);
-    var next = { mask: v.mask, extra: v.extra, sunday: (v.sunday ^ bit) & 7 };
-    pending[day] = next;
-    if (queue.indexOf(day) < 0) queue.push(day);
-    paint();
-    flush();
   }
 
   CQ.panes = CQ.panes || {};

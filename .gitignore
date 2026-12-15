@@ -17,3 +17,6 @@ scripts/fetch_libs.py
 # GitHub App 토큰에 workflows 권한이 없어 push가 거부됨 — 리포에는 웹에서 직접 추가
 .github/workflows/
 scripts/range_server.py
+
+# 로컬 테스트 도우미 (테스트 스크립트와 함께 리포에는 올리지 않음)
+scripts/run_local.py

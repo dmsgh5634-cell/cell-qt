@@ -1,7 +1,7 @@
 {
-  "name": "우리 구역 — 큐티·성경·나눔",
+  "name": "우리 구역 — 큐티·성경·나눔·출석",
   "short_name": "우리 구역",
-  "description": "구역모임을 위한 큐티·성경·나눔 앱. 함께 읽고, 함께 기도합니다.",
+  "description": "구역모임을 위한 큐티·성경·나눔·기도제목·출석 앱. 함께 읽고, 함께 기도합니다.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",
@@ -50,6 +50,18 @@
       "name": "구역 현황",
       "short_name": "나눔",
       "url": "./?tab=community",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "기도제목",
+      "short_name": "기도제목",
+      "url": "./?tab=prayer",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "주일예배 출석",
+      "short_name": "출석",
+      "url": "./?tab=attendance",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
