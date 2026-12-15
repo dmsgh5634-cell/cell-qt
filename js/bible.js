@@ -20,7 +20,7 @@
 
   var st = {
     el: null,
-    day: CQ.today(),      // 지금 기록하는 날 (기본: 오늘)
+    day: null,            // 지금 기록하는 날 (기본: 오늘, 아래 today() 기준)
     saving: false,        // 저장 줄이 도는 중인지
     warned: false         // '칸이 없다' 안내는 한 번만
   };
@@ -29,7 +29,14 @@
   var queue = [];         // 저장할 날짜 (누른 순서대로 하나씩)
 
   function me() { return CQ.state.me; }
-  function today() { return CQ.today(); }
+  // 성경 장수는 미니앱과 같은 기준 — 새벽 4시까지는 전날로 센다.
+  // (웹앱 전체 날짜는 자정 기준 그대로, 이 탭의 기록 날짜만 맞춘다)
+  function today() {
+    var d = new Date();
+    if (d.getHours() < 4) d.setDate(d.getDate() - 1);
+    return CQ.ymd(d);
+  }
+  st.day = today();
   function blank(day) {
     return { member_id: me(), day: day, qt_done: false, read_mask: 0, worship_done: false, extra_chapters: 0, sunday_mask: 0 };
   }
@@ -321,6 +328,6 @@
     render: render,
     onShow() { paint(); },
     refresh() { paint(); },
-    reset: function () { st.day = CQ.today(); }
+    reset: function () { st.day = today(); }
   };
 })(window.CQ);
