@@ -75,8 +75,14 @@ create table if not exists public.prayers (
   kind        text not null default 'meditation' check (kind in ('meditation', 'prayer')),
   body        text not null check (char_length(btrim(body)) between 1 and 400),
   day         date not null default ((now() at time zone 'Asia/Seoul')::date),
+  -- '응답됨' 체크 — null이면 기도 중, 값이 있으면 응답된 기도제목
+  answered_at timestamptz,
   created_at  timestamptz not null default now()
 );
+
+-- 이미 표를 만들어 둔 프로젝트에도 안전하게 칸을 더한다 (2026-12-15)
+alter table public.prayers
+  add column if not exists answered_at timestamptz;
 
 create index if not exists prayers_created_idx on public.prayers (created_at desc);
 create index if not exists prayers_day_idx on public.prayers (day desc);
@@ -96,10 +102,15 @@ create table if not exists public.cell_meeting (
   reference   text not null default '',                -- 예: 요한일서 3:19-24
   passage     text not null default '',                -- 함께 읽을 구절
   questions   jsonb not null default '[]'::jsonb,      -- ["질문1", ...]
-  songs       jsonb not null default '[]'::jsonb,      -- [{"title","lyrics","youtube"}, ...]
+  songs       jsonb not null default '[]'::jsonb,      -- [{"title","lyrics","youtube","sheet"}, ...]
+  photos      jsonb not null default '[]'::jsonb,      -- 구역공과 사진 ["data:image/jpeg;base64,...", ...]
   updated_at  timestamptz not null default now(),
   updated_by  uuid references public.members(id) on delete set null
 );
+
+-- 구역공과 사진 칸 — 앱이 올린 사진(줄인 data:image/... 문자열)을 배열로 담는다 (2026-12-15)
+alter table public.cell_meeting
+  add column if not exists photos jsonb not null default '[]'::jsonb;
 
 -- ===========================================================================
 --  RLS — 로그인이 없으므로 anon에게 '읽기 + 쓰기'를 열어 둡니다.
@@ -134,6 +145,10 @@ drop policy if exists prayers_delete on public.prayers;
 create policy prayers_read   on public.prayers for select to anon, authenticated using (true);
 create policy prayers_insert on public.prayers for insert to anon, authenticated
   with check (char_length(btrim(body)) between 1 and 400);
+-- '응답됨' 체크는 기존 글 한 줄을 고치는 일이라 update 정책이 따로 필요합니다
+drop policy if exists prayers_update on public.prayers;
+create policy prayers_update on public.prayers for update to anon, authenticated
+  using (true) with check (char_length(btrim(body)) between 1 and 400);
 create policy prayers_delete on public.prayers for delete to anon, authenticated using (true);
 
 -- prayer_amens
@@ -159,6 +174,7 @@ create policy meeting_update on public.cell_meeting for update to anon, authenti
 grant select, insert on public.members       to anon, authenticated;
 grant select, insert, update on public.daily_checks to anon, authenticated;
 grant select, insert, delete on public.prayers      to anon, authenticated;
+grant update on public.prayers                      to anon, authenticated;   -- '응답됨' 체크
 grant select, insert, delete on public.prayer_amens to anon, authenticated;
 grant select, insert, update on public.cell_meeting to anon, authenticated;
 

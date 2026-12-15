@@ -13,9 +13,9 @@
 | **큐티** | 오늘의 큐티 — 말씀 · 퀴즈 · 해설 · 교훈 · 적용 · 기도. 현대어/개역개정 전환, 음성 재생과 글씨 따라가기, `오늘 큐티 완료` 체크 |
 | **성경** | 내 읽기 기록 — `오늘 읽은 성경` −/+ (총 장수 = 가정예배 5장 비트 + 따로 읽은 장), `오늘 가정예배` 체크, 이번 주(일~토) 요일별 장수·가정예배 점. 날짜를 누르면 그날 기록도 고칩니다. 본문·음성은 `오늘의 큐티` 미니앱에서 봅니다 |
 | **나눔** | 이번 주(주일~토) 구역 현황표(성경 장수 · 큐티 일수 · 가정예배)와 **묵상** 작성·피드, `함께 기도해요 🙏` |
-| **기도제목** | 기도제목 작성·피드·아멘 — 예전 나눔 탭의 기도제목 글(`prayers.kind = 'prayer'`)이 그대로 이어집니다 |
+| **기도제목** | 기도제목 작성·피드·아멘 — 예전 나눔 탭의 기도제목 글(`prayers.kind = 'prayer'`)이 그대로 이어집니다. 카드의 **☐ 응답됨**을 누르면 `🙌 응답됨` 칸으로 내려가고, 다시 누르면 되돌아옵니다 |
 | **출석** | 내 이번 주 **주일예배(1부 · 2부 · 저녁)** 체크(여러 개 가능)와 **구역원 주일예배 출석 현황**(누가 어느 예배에 왔는지 표·요약). 저장은 그 주 주일 줄의 `daily_checks.sunday_mask`(1 = 1부, 2 = 2부, 4 = 저녁) |
-| **모임** | 이번 주 구역 모임 말씀·나눔 질문·찬양 2곡. 오른쪽 위 `✏️ 편집`으로 인도자가 그 자리에서 고칩니다. 찬양은 가사 대신 **📷 악보 사진**을 올려 두고 탭해서 크게 볼 수 있습니다 |
+| **모임** | 이번 주 구역 모임 말씀·나눔 질문·찬양 2곡과 **구역공과 사진**. 오른쪽 위 `✏️ 편집`으로 인도자가 그 자리에서 고칩니다. 찬양은 가사 대신 **📷 악보 사진**을 올려 두고 탭해서 크게 볼 수 있습니다 |
 
 ### 큐티 단계 탭
 
@@ -34,6 +34,22 @@
 
 > 사진을 넣으면 30초마다 도는 새로고침이 그 사진까지 매번 받지 않도록,
 > `cell_meeting`은 `updated_at`만 먼저 확인하고 바뀐 게 없으면 갖고 있던 값을 씁니다(`js/db.js`).
+
+악보 사진에서 곡 제목을 비워 두면 `(제목 없음)` 대신 **머리줄 없이 악보 사진만** 보여 줍니다
+(제목을 넣은 곡만 번호 + 제목이 붙습니다).
+
+### 구역공과 사진
+
+모임 **✏️ 편집** → **＋ 구역공과 사진 추가**로 이번 주 구역공과 사진을 **한 번에 여러 장** 고를 수 있습니다(최대 10장).
+악보와 같은 방식으로 줄여 `cell_meeting.photos`(jsonb 배열)에 담고, 카드 맨 위에 두 칸 격자로 보이다가
+탭하면 화면 가득 열립니다(✕ · 바깥 · Esc 로 닫기). 편집 창에서 사진마다 `✕`로 지울 수 있고,
+사진만 올리고 제목·본문·질문을 비워 두어도 카드가 '아직 채우지 않았어요' 대신 사진을 그대로 보여 줍니다.
+
+### 기도제목 '응답됨'
+
+기도제목 카드의 **☐ 응답됨**을 누르면 `prayers.answered_at`에 시각이 들어가고, 그 글이 피드 아래
+**🙌 응답됨 (n건)** 칸으로 내려갑니다(위 칸은 **🙏 기도 중**). 응답됨 칸에서 **☑ 응답됨**을 다시 누르면
+`answered_at`이 `null`이 되어 기도 중으로 돌아옵니다. 나눔(묵상) 글에는 이 버튼이 없습니다.
 
 처음 열면 오른쪽 위 **이름 고르기**에서 내 이름을 고릅니다(한 번 고르면 그 기기에 기억됩니다).
 구역원은 **＋ 구역원** 또는 이름 고르기 창에서 바로 추가할 수 있습니다.
@@ -57,9 +73,9 @@
 | --- | --- |
 | `members` | 구역원 이름 |
 | `daily_checks` | 구역원 × 날짜 — 큐티 완료, 읽은 장(비트 `read_mask`), 가정예배, 따로 읽은 장(`extra_chapters`), 주일예배 참석(`sunday_mask`: 1=1부·2=2부·4=저녁). 성경 탭의 −/+ 가 장수 두 칸을, 출석 탭이 `sunday_mask` 를 씁니다(총 장수 = `popcount(read_mask) + extra_chapters`) |
-| `prayers` | 묵상 / 기도제목 나눔 |
+| `prayers` | 묵상 / 기도제목 나눔, `answered_at`(값이 있으면 응답됨) |
 | `prayer_amens` | `함께 기도해요`를 누른 사람 |
-| `cell_meeting` | 주별 모임 말씀·나눔 질문·찬양 |
+| `cell_meeting` | 주별 모임 말씀·나눔 질문·찬양(`songs`), 구역공과 사진(`photos`) |
 
 처음 한 번은 Supabase 대시보드 → **SQL Editor**에서 [`schema.sql`](schema.sql) 전체를 붙여 넣고
 **Run**을 누르면 됩니다. 여러 번 실행해도 안전합니다.
@@ -74,6 +90,22 @@
 > ```sql
 > alter table public.daily_checks add column if not exists sunday_mask integer not null default 0 check (sunday_mask between 0 and 7);
 > ```
+>
+> 기도제목의 **응답됨** 체크는 `prayers` 표를 고치는 일이라 칸 + update 권한이 함께 필요합니다.
+> ```sql
+> alter table public.prayers add column if not exists answered_at timestamptz;
+> grant update on public.prayers to anon, authenticated;
+> drop policy if exists prayers_update on public.prayers;
+> create policy prayers_update on public.prayers for update to anon, authenticated
+>   using (true) with check (char_length(btrim(body)) between 1 and 400);
+> ```
+> 칸이 없으면 앱은 피드를 그대로 보여 주고, `☐ 응답됨`을 누를 때 'schema.sql을 한 번 실행해 주세요' 안내만 띄웁니다.
+>
+> 구역공과 사진은 `cell_meeting`에 이 한 줄을 더하면 됩니다.
+> ```sql
+> alter table public.cell_meeting add column if not exists photos jsonb not null default '[]'::jsonb;
+> ```
+> 칸이 없으면 말씀·질문·찬양은 그대로 저장되고 사진만 빠진 채 저장됩니다(화면에 그 사실을 알려 줍니다).
 
 ### 구역 비밀번호 잠금
 

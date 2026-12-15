@@ -24,7 +24,7 @@
         emptyText: '첫 기도제목을 남겨 보세요',
         doneToast: '기도제목을 올렸어요 🙏',
         chipId: 'pgWeekStat',
-        foot: '올린 기도제목에는 구역원이 ‘함께 기도해요’로 아멘할 수 있어요.'
+        foot: '올린 기도제목에는 구역원이 ‘함께 기도해요’로 아멘할 수 있어요. 응답받은 제목은 ☐ 응답됨을 눌러 아래 ‘응답된 기도제목’으로 내려 두세요.'
       });
 
     st.feed = CQ.Feed.mount(container, {
@@ -45,8 +45,12 @@
     if (chip) {
       var list = CQ.Feed.listOf('prayer');
       var amens = list.reduce(function (n, p) { return n + (p.amen_by || []).length; }, 0);
-      chip.textContent = list.length ? '아멘 ' + amens : '';
-      chip.classList.toggle('on', amens > 0);
+      var answered = list.filter(function (p) { return p.answered_at; }).length;
+      var bits = [];
+      if (amens) bits.push('아멘 ' + amens);
+      if (answered) bits.push('응답 ' + answered);
+      chip.textContent = bits.join(' · ');
+      chip.classList.toggle('on', bits.length > 0);
     }
   }
 

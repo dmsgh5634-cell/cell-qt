@@ -39,6 +39,13 @@
   var sundayOk = true;                      // false가 되면 sunday_mask 없이 주고받는다
   var CHECK_COLUMNS = 'member_id,day,qt_done,read_mask,worship_done';
 
+  /* 나중에 더한 칸 두 개 — 아직 alter table 전인 프로젝트에서도 앱이 죽지 않게
+       prayers.answered_at   : 값이 있으면 '응답됨', null이면 '기도 중'
+       cell_meeting.photos   : 구역공과 사진(data:image/jpeg;base64 문자열 배열)
+     서버가 42703(칸 없음)으로 되돌려 주면 그 칸만 빼고 다시 주고받습니다. */
+  var answeredOk = true;                    // false가 되면 answered_at 없이 읽는다
+  var photosOk = true;                      // false가 되면 photos 없이 저장한다
+
   function isMissingColumn(err, column) {
     if (!err) return false;
     var code = String(err.code || '');
@@ -53,6 +60,14 @@
   function errText(err) {
     if (!err) return '';
     return String(err.detail || '') + ' ' + String(err.serverMessage || '') + ' ' + String(err.message || '');
+  }
+
+  // '응답됨' 칸이 아직 없을 때 — 앱을 멈추지 않고 무엇을 하면 되는지 알려 줍니다.
+  function answeredSetupError() {
+    var err = new Error('‘응답됨’ 표시를 저장하지 못했어요 — Supabase에서 schema.sql을 한 번 실행해 주세요');
+    err.friendly = true;
+    err.detail = 'prayers 표에 answered_at 칸(또는 update 권한)이 아직 없습니다. schema.sql을 SQL Editor에서 실행하면 생깁니다.';
+    return err;
   }
 
   /* 42703을 받았을 때 어느 칸이 없는지 가려내 그 칸만 끈다.
@@ -199,9 +214,14 @@
     // kind 를 주면 그 종류(meditation · prayer)만 받는다 — 나눔 탭과 기도제목 탭이
     // 서로의 글에 밀리지 않고 각자의 최근 글을 그대로 보여 주기 위해서다.
     prayers: async function (limit, kind) {
-      var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at,prayer_amens(member_id)' +
-        '&order=created_at.desc&limit=' + (limit || 60) +
-        (kind ? '&kind=eq.' + encodeURIComponent(kind) : ''));
+      var tail = '&order=created_at.desc&limit=' + (limit || 60) +
+        (kind ? '&kind=eq.' + encodeURIComponent(kind) : '');
+      // select=* 로 받으면 아직 없는 칸(answered_at)도 오류 없이 빠져서 옵니다.
+      // 서답에 그 칸이 아예 없으면 = alter table 전 → '응답됨' 저장 전에 미리 알고 있도록.
+      var rows = await rq('/prayers?select=*,prayer_amens(member_id)' + tail);
+      if (rows && rows.length && !Object.prototype.hasOwnProperty.call(rows[0], 'answered_at')) {
+        answeredOk = false;
+      }
       return (rows || []).map(function (r) {
         return {
           id: r.id,
@@ -210,9 +230,30 @@
           body: r.body,
           day: r.day,
           created_at: r.created_at,
+          answered_at: r.answered_at || null,
           amen_by: (r.prayer_amens || []).map(function (a) { return a.member_id; })
         };
       });
+    },
+    // '응답됨' 체크 — answered_at 에 시각을 넣고, 해제하면 null 로 되돌립니다.
+    setPrayerAnswered: async function (id, answered) {
+      if (!answeredOk) throw answeredSetupError();
+      try {
+        await rq('/prayers?id=eq.' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: { answered_at: answered ? nowIso() : null },
+          headers: { Prefer: 'return=minimal' }
+        });
+      } catch (err) {
+        if (isMissingColumn(err, 'answered_at')) { answeredOk = false; throw answeredSetupError(); }
+        if (err && (err.status === 401 || err.status === 403 || err.code === '42501')) {
+          var denied = new Error('‘응답됨’ 표시를 저장할 권한이 없어요 — schema.sql의 prayers_update 정책과 grant update를 실행해 주세요');
+          denied.friendly = true;
+          throw denied;
+        }
+        throw err;
+      }
+      return true;
     },
     addPrayer: async function (row) {
       var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at', {
@@ -255,20 +296,43 @@
       return row;
     },
     saveMeeting: async function (weekStart, data) {
-      var rows = await rq('/cell_meeting?on_conflict=week_start&select=*', {
-        method: 'POST',
-        body: {
-          week_start: weekStart,
-          title: data.title || '',
-          reference: data.reference || '',
-          passage: data.passage || '',
-          questions: data.questions || [],
-          songs: data.songs || [],
-          updated_at: nowIso(),
-          updated_by: data.updated_by || null
-        },
-        headers: { Prefer: 'resolution=merge-duplicates,return=representation' }
-      });
+      var photos = Array.isArray(data.photos) ? data.photos : [];
+      var body = {
+        week_start: weekStart,
+        title: data.title || '',
+        reference: data.reference || '',
+        passage: data.passage || '',
+        questions: data.questions || [],
+        songs: data.songs || [],
+        updated_at: nowIso(),
+        updated_by: data.updated_by || null
+      };
+      if (photosOk) body.photos = photos;
+
+      var rows = null;
+      try {
+        rows = await rq('/cell_meeting?on_conflict=week_start&select=*', {
+          method: 'POST',
+          body: body,
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' }
+        });
+      } catch (err) {
+        // photos 칸이 아직 없으면(alter table 전) 사진만 빼고 나머지를 저장한다
+        if (photosOk && isMissingColumn(err, 'photos')) {
+          photosOk = false;
+          delete body.photos;
+          rows = await rq('/cell_meeting?on_conflict=week_start&select=*', {
+            method: 'POST',
+            body: body,
+            headers: { Prefer: 'resolution=merge-duplicates,return=representation' }
+          });
+          var partial = rows && rows[0];
+          if (partial) meetingCache[weekStart] = { stamp: partial.updated_at, row: partial };
+          if (partial) partial.photosDropped = true;   // 화면이 '사진은 저장 안 됨'을 알린다
+          return partial;
+        }
+        throw err;
+      }
       var saved = rows && rows[0];
       if (saved) meetingCache[weekStart] = { stamp: saved.updated_at, row: saved };
       return saved;
@@ -331,7 +395,8 @@
         kind: row.kind,
         body: row.body,
         day: row.day,
-        created_at: nowIso()
+        created_at: nowIso(),
+        answered_at: null
       };
       list.push(full);
       CQ.storeSet(K.prayers, list);
@@ -342,6 +407,22 @@
       var amens = CQ.storeGet(K.amens, {});
       delete amens[id];
       CQ.storeSet(K.amens, amens);
+    },
+    // '응답됨' 체크 — cq_prayers 의 그 줄에 answered_at 을 넣거나(null) 지웁니다
+    setPrayerAnswered: async function (id, answered) {
+      var list = readList(K.prayers);
+      var hit = null;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) { hit = list[i]; break; }
+      }
+      if (!hit) return false;
+      hit.answered_at = answered ? nowIso() : null;
+      if (!CQ.storeSet(K.prayers, list)) {
+        var err = new Error('이 브라우저에 저장하지 못했어요 — 저장 공간이 가득 찼는지 확인해 주세요');
+        err.friendly = true;
+        throw err;
+      }
+      return true;
     },
     setAmen: async function (prayerId, memberId, on) {
       var amens = CQ.storeGet(K.amens, {});
@@ -367,10 +448,15 @@
         passage: data.passage || '',
         questions: data.questions || [],
         songs: data.songs || [],
+        photos: Array.isArray(data.photos) ? data.photos : [],
         updated_at: nowIso(),
         updated_by: data.updated_by || null
       };
-      CQ.storeSet(K.meetings, all);
+      if (!CQ.storeSet(K.meetings, all)) {
+        var err = new Error('사진이 많아 이 브라우저에 저장하지 못했어요 — 사진 수를 줄이고 다시 저장해 주세요');
+        err.friendly = true;
+        throw err;
+      }
       return all[weekStart];
     }
   };
@@ -440,6 +526,7 @@
     addPrayer: function (row) { return impl.addPrayer(row); },
     deletePrayer: function (id) { return impl.deletePrayer(id); },
     setAmen: function (prayerId, memberId, on) { return impl.setAmen(prayerId, memberId, on); },
+    setPrayerAnswered: function (id, answered) { return impl.setPrayerAnswered(id, answered); },
     meeting: function (weekStart) { return impl.meeting(weekStart); },
     saveMeeting: function (weekStart, data) { return impl.saveMeeting(weekStart, data); },
 
@@ -447,6 +534,10 @@
     supportsExtra: function () { return extraOk; },
     // '주일예배(1부·2부·저녁)' 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsSunday: function () { return sundayOk; },
+    // prayers.answered_at 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsAnswered: function () { return answeredOk; },
+    // cell_meeting.photos 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsPhotos: function () { return photosOk; },
 
     onChange: function (cb) { listeners.push(cb); },
 

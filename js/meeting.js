@@ -64,6 +64,18 @@
     }
   }
 
+  /* 구역공과 사진 --------------------------------------------------------
+     악보와 같은 방식으로 Canvas에서 줄인 data:image/jpeg;base64 문자열 배열을
+     cell_meeting.photos 에 담습니다. 화면에 넣기 전에 모양을 확인합니다. */
+  var PHOTO_MAX = 10;        // 한 주에 올릴 수 있는 사진 수
+
+  function photoUrls(list) {
+    return (Array.isArray(list) ? list : [])
+      .map(function (src) { return String(src || ''); })
+      .filter(function (src) { return SHEET_RE.test(src); })
+      .slice(0, PHOTO_MAX);
+  }
+
   function meeting() {
     var row = CQ.state.meeting;
     var base = cfg.DEFAULT_MEETING || {};
@@ -74,17 +86,23 @@
         passage: base.passage || '',
         questions: (base.questions || []).slice(),
         songs: (base.songs || []).slice(),
+        photos: [],
         empty: true
       };
     }
+    var photos = photoUrls(row.photos);
+    var songs = Array.isArray(row.songs) ? row.songs : [];
+    var questions = Array.isArray(row.questions) ? row.questions : [];
     return {
       title: row.title || '',
       reference: row.reference || '',
       passage: row.passage || '',
-      questions: Array.isArray(row.questions) ? row.questions : [],
-      songs: Array.isArray(row.songs) ? row.songs : [],
+      questions: questions,
+      songs: songs,
+      photos: photos,
       updated_at: row.updated_at,
-      empty: !(row.title || row.reference || row.passage || (row.questions || []).length || (row.songs || []).length)
+      // 구역공과 사진만 있어도 '비어 있는 카드'가 아닙니다.
+      empty: !(row.title || row.reference || row.passage || questions.length || songs.length || photos.length)
     };
   }
 
@@ -93,6 +111,26 @@
     if (link) return link;
     var q = [song.title, '찬양'].filter(Boolean).join(' ');
     return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+  }
+
+  // 구역공과 사진 — 카드 안에서 두 칸 격자로 보여 주고, 탭하면 화면 가득 열립니다.
+  function photosHtml(photos) {
+    var one = photos.length === 1 ? ' single' : '';
+    return '<div class="mt-photos-block">' +
+        '<div class="mt-photos-head">' +
+          '<span class="kicker plain">구역공과</span>' +
+          '<span class="tiny faint">사진 ' + photos.length + '장</span>' +
+        '</div>' +
+        '<div class="mt-photos' + one + '">' +
+          photos.map(function (src, i) {
+            return '<button class="mt-photo" type="button" data-mt-photo="' + i + '" ' +
+                'aria-label="구역공과 사진 ' + (i + 1) + ' 크게 보기">' +
+                '<img src="' + src + '" alt="구역공과 사진 ' + (i + 1) + '" loading="lazy">' +
+                '<span class="mt-photo-zoom" aria-hidden="true">🔍</span>' +
+              '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>';
   }
 
   function render(container) {
@@ -121,14 +159,19 @@
       CQ.weekRangeLabel(CQ.state.weekStart) + ' · ' + cfg.LEADER_NOTE;
 
     var html = '';
-    if (!m.title && !m.reference && !m.passage) {
+    // 제목·본문·질문이 비어 있어도 구역공과 사진이 있으면 빈 상태 안내를 숨깁니다(m.empty).
+    if (m.empty) {
       html += '<div class="empty"><span class="big">🕊️</span>이번 주 말씀을 아직 채우지 않았어요<br>' +
-        '오른쪽 위 <b>✏️ 편집</b>으로 제목·본문·나눔 질문을 넣어 주세요</div>';
+        '오른쪽 위 <b>✏️ 편집</b>으로 제목·본문·나눔 질문·구역공과 사진을 넣어 주세요</div>';
     } else {
       if (m.title) html += '<h2 class="card-title" style="margin-top:0">' + CQ.esc(m.title) + '</h2>';
-      html += '<div class="row wrap" style="gap:6px;margin-bottom:10px">' +
-        (m.reference ? '<span class="chip gold">' + CQ.esc(m.reference) + '</span>' : '') +
-        '<span class="chip">이번 주 말씀</span></div>';
+      // 말씀 자료(제목·본문)가 있을 때만 '이번 주 말씀' 줄을 그립니다
+      if (m.title || m.reference || m.passage) {
+        html += '<div class="row wrap" style="gap:6px;margin-bottom:10px">' +
+          (m.reference ? '<span class="chip gold">' + CQ.esc(m.reference) + '</span>' : '') +
+          '<span class="chip">이번 주 말씀</span></div>';
+      }
+      if (m.photos.length) html += photosHtml(m.photos);
       if (m.passage) html += '<div class="mt-verse">' + CQ.esc(m.passage) + '</div>';
 
       if (m.questions.length) {
@@ -140,6 +183,12 @@
       }
     }
     st.el.querySelector('#mtBody').innerHTML = html;
+    st.el.querySelectorAll('[data-mt-photo]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var src = m.photos[Number(btn.dataset.mtPhoto)];
+        openViewer(src, '구역공과 사진 ' + (Number(btn.dataset.mtPhoto) + 1));
+      });
+    });
 
     // 찬양
     if (m.songs.length) {
@@ -148,24 +197,29 @@
       m.songs.forEach(function (song, i) {
         var open = Boolean(st.expanded[i]);
         var sheet = sheetUrl(song);
+        var title = String(song.title || '').trim();
+        var alt = (title || '찬양') + ' 악보';
         songsHtml += '<div class="song">' +
-          '<div class="song-head">' +
-            '<span class="song-num">' + (i + 1) + '</span>' +
-            '<div style="flex:1;min-width:0">' +
-              '<h3 class="song-title">' + CQ.esc(song.title || '(제목 없음)') + '</h3>' +
-              (song.key ? '<div class="tiny faint" style="margin-top:2px">' + CQ.esc(song.key) + '</div>' : '') +
-            '</div>' +
-          '</div>' +
+          // 제목을 비워 둔 곡은 '(제목 없음)' 대신 머리줄 없이 악보·가사·유튜브만 보여 줍니다
+          (title
+            ? '<div class="song-head">' +
+                '<span class="song-num">' + (i + 1) + '</span>' +
+                '<div style="flex:1;min-width:0">' +
+                  '<h3 class="song-title">' + CQ.esc(title) + '</h3>' +
+                  (song.key ? '<div class="tiny faint" style="margin-top:2px">' + CQ.esc(song.key) + '</div>' : '') +
+                '</div>' +
+              '</div>'
+            : '') +
           (sheet
             ? '<button class="sheet-card" type="button" data-sheet-view="' + i + '" aria-label="악보 크게 보기">' +
-                '<img src="' + sheet + '" alt="' + CQ.esc(String(song.title || '찬양') + ' 악보') + '" loading="lazy">' +
+                '<img src="' + sheet + '" alt="' + CQ.esc(alt) + '" loading="lazy">' +
                 '<span class="sheet-zoom">🔍 탭해서 크게 보기</span>' +
               '</button>'
             : '') +
           (song.lyrics
             ? '<div class="lyrics' + (open ? '' : ' clamped') + '">' + CQ.esc(song.lyrics) + '</div>' +
               '<button class="more-btn" type="button" data-more="' + i + '">' + (open ? '접기' : '가사 전체 보기') + '</button>'
-            : (sheet ? '' : '<p class="tiny faint" style="margin:8px 0 0">가사는 편집에서 붙여 넣을 수 있어요</p>')) +
+            : (sheet || !title ? '' : '<p class="tiny faint" style="margin:8px 0 0">가사는 편집에서 붙여 넣을 수 있어요</p>')) +
           '<div style="margin-top:10px"><a class="btn btn-sm" href="' + CQ.esc(ytUrl(song)) + '" target="_blank" rel="noopener noreferrer">▶ 유튜브에서 듣기</a></div>' +
           '</div>';
       });
@@ -180,7 +234,8 @@
       st.el.querySelectorAll('[data-sheet-view]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var song = m.songs[Number(btn.dataset.sheetView)];
-          openSheetView(sheetUrl(song), song && song.title);
+          var title = String((song && song.title) || '').trim();
+          openViewer(sheetUrl(song), (title || '찬양') + ' 악보');
         });
       });
     }
@@ -193,42 +248,42 @@
       '<span class="tiny muted">찬양 → 말씀 읽기 → 나눔 질문 → 함께 기도. 편집한 내용은 구역원 모두에게 바로 보입니다' + updated + '.</span></div>';
   }
 
-  /* ------------------------------------------------------ 악보 크게 보기 */
+  /* ------------------------------------------------------ 사진 크게 보기 */
   function onViewerKey(event) {
-    if (event.key === 'Escape') closeSheetView();
+    if (event.key === 'Escape') closeViewer();
   }
 
-  function closeSheetView() {
+  function closeViewer() {
     if (st.viewer && st.viewer.parentNode) st.viewer.parentNode.removeChild(st.viewer);
     st.viewer = null;
     document.body.classList.remove('sheet-open');
     document.removeEventListener('keydown', onViewerKey);
   }
 
-  // 악보 사진을 화면 가득 띄웁니다. ✕ , 바깥(어두운 곳), Esc 로 닫힙니다.
-  function openSheetView(src, title) {
+  // 악보·구역공과 사진을 화면 가득 띄웁니다. ✕ , 바깥(어두운 곳), Esc 로 닫힙니다.
+  function openViewer(src, alt) {
     if (!SHEET_RE.test(String(src || ''))) return;
-    closeSheetView();
+    closeViewer();
 
     var wrap = document.createElement('div');
     wrap.className = 'sheet-view';
     wrap.id = 'sheetView';
     wrap.setAttribute('role', 'dialog');
     wrap.setAttribute('aria-modal', 'true');
-    wrap.setAttribute('aria-label', '악보 크게 보기');
+    wrap.setAttribute('aria-label', '사진 크게 보기');
     wrap.innerHTML =
       '<button class="sheet-view-close" type="button" aria-label="닫기">✕</button>' +
       '<div class="sheet-view-scroll">' +
-        '<img src="' + src + '" alt="' + CQ.esc(String(title || '찬양') + ' 악보') + '">' +
+        '<img src="' + src + '" alt="' + CQ.esc(String(alt || '사진')) + '">' +
       '</div>';
     document.body.appendChild(wrap);
     document.body.classList.add('sheet-open');
     st.viewer = wrap;
 
-    wrap.querySelector('.sheet-view-close').addEventListener('click', closeSheetView);
+    wrap.querySelector('.sheet-view-close').addEventListener('click', closeViewer);
     wrap.addEventListener('click', function (event) {
       // 사진(또는 사진이 든 스크롤 영역 바깥)을 누르면 닫습니다. 사진 자체를 누를 때는 그대로 둡니다.
-      if (event.target === wrap || event.target.classList.contains('sheet-view-scroll')) closeSheetView();
+      if (event.target === wrap || event.target.classList.contains('sheet-view-scroll')) closeViewer();
     });
     document.addEventListener('keydown', onViewerKey);
     var closeBtn = wrap.querySelector('.sheet-view-close');
@@ -242,6 +297,7 @@
     while (questions.length < 3) questions.push('');
     var songs = (m.songs || []).slice();
     while (songs.length < 2) songs.push({ title: '', lyrics: '', youtube: '', sheet: '' });
+    var photos = (m.photos || []).slice();
 
     CQ.openSheet({
       title: '구역 모임 자료 수정',
@@ -256,6 +312,12 @@
           '<button class="btn btn-sm" id="edAddQ" type="button" style="margin-top:6px">＋ 질문 추가</button></div>' +
         '<div class="field"><label>찬양</label><div id="edSongs"></div>' +
           '<button class="btn btn-sm" id="edAddSong" type="button">＋ 곡 추가</button></div>' +
+        '<div class="field"><label>구역공과 사진</label><div id="edPhotos"></div>' +
+          '<div class="row wrap" style="gap:6px;margin-top:6px">' +
+            '<button class="btn btn-sm" id="edPhotoAdd" type="button">＋ 구역공과 사진 추가</button>' +
+            '<input class="sheet-input" type="file" accept="image/*" multiple id="edPhotoInput" aria-label="구역공과 사진 선택">' +
+            '<span class="tiny faint" id="edPhotoNote">여러 장을 한 번에 고를 수 있어요 · 최대 ' + PHOTO_MAX + '장</span>' +
+          '</div></div>' +
         '<div class="row" style="gap:8px;margin-top:16px">' +
           '<button class="btn btn-block" id="edCancel" type="button">취소</button>' +
           '<button class="btn btn-primary btn-block" id="edSave" type="button">저장</button>' +
@@ -288,7 +350,7 @@
             var sheet = sheetUrl(s);
             return '<div style="border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px">' +
               '<div class="row" style="gap:6px;margin-bottom:6px">' +
-                '<input data-st="' + i + '" maxlength="80" value="' + CQ.esc(s.title || '') + '" placeholder="곡 제목">' +
+                '<input data-st="' + i + '" maxlength="80" value="' + CQ.esc(s.title || '') + '" placeholder="곡 제목 (비워도 돼요)">' +
                 '<button class="btn btn-ghost btn-sm" type="button" data-rms="' + i + '" aria-label="곡 삭제">✕</button>' +
               '</div>' +
               '<input data-su="' + i + '" maxlength="200" value="' + CQ.esc(s.youtube || '') + '" placeholder="유튜브 링크 (비우면 검색으로 연결)">' +
@@ -360,8 +422,65 @@
           });
         }
 
+        function drawPhotos() {
+          var box = root.querySelector('#edPhotos');
+          if (!box) return;
+          if (!photos.length) {
+            box.innerHTML = '<p class="tiny faint" style="margin:0">아직 올린 사진이 없어요</p>';
+            return;
+          }
+          box.innerHTML = '<div class="photo-edit-grid">' + photos.map(function (src, i) {
+            return '<div class="photo-edit-item">' +
+                '<img src="' + src + '" alt="구역공과 사진 ' + (i + 1) + '">' +
+                '<button class="photo-edit-rm" type="button" data-photo-rm="' + i + '" aria-label="구역공과 사진 ' + (i + 1) + ' 삭제">✕</button>' +
+              '</div>';
+          }).join('') + '</div>';
+          box.querySelectorAll('[data-photo-rm]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              photos.splice(Number(btn.dataset.photoRm), 1);
+              drawPhotos();
+              CQ.toast('구역공과 사진을 뺐어요 — 저장을 눌러 주세요');
+            });
+          });
+        }
+
+        function bindPhotos() {
+          var input = root.querySelector('#edPhotoInput');
+          var addBtn = root.querySelector('#edPhotoAdd');
+          var note = root.querySelector('#edPhotoNote');
+          if (addBtn && input) addBtn.addEventListener('click', function () { input.click(); });
+          if (!input) return;
+          input.addEventListener('change', async function () {
+            var files = Array.prototype.slice.call(input.files || []);
+            input.value = '';
+            if (!files.length) return;
+            var room = PHOTO_MAX - photos.length;
+            if (room <= 0) { CQ.toast('구역공과 사진은 ' + PHOTO_MAX + '장까지 올릴 수 있어요'); return; }
+            var take = files.slice(0, room);
+            if (note) note.textContent = '사진 줄이는 중… (' + take.length + '장)';
+            var added = 0;
+            for (var i = 0; i < take.length; i++) {
+              if (!/^image\//.test(String(take[i].type || ''))) continue;
+              try {
+                photos.push(await shrinkSheet(take[i]));
+                added++;
+              } catch (err) { /* 못 읽은 사진은 건너뜁니다 */ }
+            }
+            drawPhotos();
+            if (note) note.textContent = '여러 장을 한 번에 고를 수 있어요 · 최대 ' + PHOTO_MAX + '장';
+            if (!added) { CQ.toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요'); return; }
+            if (files.length > room) {
+              CQ.toast('사진은 ' + PHOTO_MAX + '장까지예요 — ' + added + '장만 넣었어요');
+            } else {
+              CQ.toast('구역공과 사진 ' + added + '장을 넣었어요 — 저장을 눌러 주세요');
+            }
+          });
+        }
+
         drawQs();
         drawSongs();
+        drawPhotos();
+        bindPhotos();
 
         root.querySelector('#edAddQ').addEventListener('click', function () {
           questions.push('');
@@ -376,7 +495,7 @@
           var btn = root.querySelector('#edSave');
           btn.disabled = true;
           try {
-            await CQ.DB.saveMeeting(CQ.state.weekStart, {
+            var saved = await CQ.DB.saveMeeting(CQ.state.weekStart, {
               title: root.querySelector('#edTitle').value.trim(),
               reference: root.querySelector('#edRef').value.trim(),
               passage: root.querySelector('#edPassage').value.trim(),
@@ -389,12 +508,17 @@
                 if (sheet) song.sheet = sheet;   // 확인된 data:image/... 만 저장합니다
                 return song;
               }),
+              photos: photos.slice(),
               updated_by: CQ.state.me
             });
             await CQ.refresh();
             CQ.closeSheet();
             paint();
-            CQ.toast('모임 자료를 저장했어요');
+            if (saved && saved.photosDropped) {
+              CQ.toast('말씀·질문은 저장했어요 — 구역공과 사진은 아직 저장되지 않았어요(schema.sql 실행 필요)');
+            } else {
+              CQ.toast('모임 자료를 저장했어요');
+            }
           } catch (err) {
             CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
           } finally {
