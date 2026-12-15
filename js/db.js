@@ -518,11 +518,17 @@
 
     async init() {
       await seedIfEmpty();
-      if (ONLINE && cfg.POLL_SECONDS) {
-        pollTimer = setInterval(function () {
+      if (ONLINE) {
+        if (cfg.POLL_SECONDS) {
+          pollTimer = setInterval(function () {
+            if (document.visibilityState !== 'visible') return;
+            listeners.forEach(function (cb) { try { cb('poll'); } catch (err) { /* 무시 */ } });
+          }, cfg.POLL_SECONDS * 1000);
+        }
+        document.addEventListener('visibilitychange', function () {
           if (document.visibilityState !== 'visible') return;
-          listeners.forEach(function (cb) { try { cb('poll'); } catch (err) { /* 무시 */ } });
-        }, cfg.POLL_SECONDS * 1000);
+          listeners.forEach(function (cb) { try { cb('visibility'); } catch (err) { /* 무시 */ } });
+        });
       }
       // 데모 모드에서 다른 탭/창이 값을 바꾸면 바로 반영
       window.addEventListener('storage', function (event) {
