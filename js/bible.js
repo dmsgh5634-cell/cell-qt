@@ -150,8 +150,7 @@
     var note = el('#rdNote');
     if (!me()) note.textContent = '먼저 오른쪽 위에서 내 이름을 골라 주세요';
     else if (total === 0) note.textContent = '오늘 읽은 만큼 ＋ 를 눌러 주세요';
-    else if (v.extra > 0) note.textContent = '가정예배 ' + popcount(v.mask) + '장 + 따로 ' + v.extra + '장';
-    else note.textContent = '가정예배 ' + popcount(v.mask) + '장';
+    else note.textContent = '성경 ' + total + '장';
 
     var btn = el('#rdWorship');
     var on = Boolean(rowOf(day).worship_done);
