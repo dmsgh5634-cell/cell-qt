@@ -59,7 +59,7 @@
     return Boolean(p && p.answered_at);
   }
 
-  function postHtml(p, amenLabel) {
+  function postHtml(p, amenLabel, editingId) {
     var m = memberOf(p.member_id);
     var amenBy = p.amen_by || [];
     var iAmen = amenBy.indexOf(me()) >= 0;
@@ -76,7 +76,12 @@
         (answered ? '<span class="ans-badge">🙌 응답됨</span>' : '') +
         '<span class="post-day">' + CQ.esc(CQ.timeKo(p.created_at)) + '</span>' +
       '</div>' +
-      '<div class="post-body">' + CQ.nl2br(p.body) + '</div>' +
+      (editingId === p.id
+        ? '<div class="post-edit"><textarea data-edit-text="' + CQ.esc(p.id) + '" maxlength="400" rows="3" style="width:100%;box-sizing:border-box">' + CQ.esc(p.body) + '</textarea>' +
+          '<div class="row" style="gap:6px;justify-content:flex-end;margin-top:6px">' +
+          '<button class="post-del" type="button" data-edit-cancel="' + CQ.esc(p.id) + '">취소</button>' +
+          '<button class="btn btn-primary btn-sm" type="button" data-edit-save="' + CQ.esc(p.id) + '">저장</button></div></div>'
+        : '<div class="post-body">' + CQ.nl2br(p.body) + '</div>') +
       '<div class="post-foot">' +
         '<button class="amen-btn' + (iAmen ? ' on' : '') + '" type="button" data-amen="' + CQ.esc(p.id) + '">' +
           amenLabel + (amenBy.length ? ' ' + amenBy.length : '') +
@@ -87,12 +92,13 @@
               (answered ? '☑ 응답됨' : '☐ 응답됨') + '</button>'
           : '') +
         (namesText ? '<span class="amen-who">' + CQ.esc(namesText) + '</span>' : '') +
+        (p.member_id === me() && prayer && editingId !== p.id ? '<button class="post-del" type="button" data-edit="' + CQ.esc(p.id) + '">수정</button>' : '') +
         (p.member_id === me() ? '<button class="post-del" type="button" data-del="' + CQ.esc(p.id) + '">삭제</button>' : '') +
       '</div></div>';
   }
 
   // 날짜 구분선 + 글 목록 (예전 그대로의 한 덩어리)
-  function postsHtml(list, amenLabel) {
+  function postsHtml(list, amenLabel, editingId) {
     var out = '';
     var lastDay = null;
     list.forEach(function (p) {
@@ -100,13 +106,13 @@
         lastDay = p.day;
         out += '<div class="day-sep">' + CQ.esc(CQ.relativeDay(p.day)) + ' · ' + CQ.esc(CQ.mdKo(p.day)) + '</div>';
       }
-      out += postHtml(p, amenLabel);
+      out += postHtml(p, amenLabel, editingId);
     });
     return out;
   }
 
   // 섹션 한 덩어리 (기도 중 · 🙌 응답됨) — 섹션 제목 + 건수 + 그 안의 글 목록
-  function groupHtml(title, count, list, amenLabel, emptyText) {
+  function groupHtml(title, count, list, amenLabel, emptyText, editingId) {
     return '<div class="feed-group">' +
         '<div class="feed-group-head">' +
           '<span class="feed-group-title">' + CQ.esc(title) + '</span>' +
@@ -114,7 +120,7 @@
         '</div>' +
         (emptyText
           ? '<p class="feed-group-empty">' + CQ.esc(emptyText) + '</p>'
-          : postsHtml(list, amenLabel)) +
+          : postsHtml(list, amenLabel, editingId)) +
       '</div>';
   }
 
@@ -124,6 +130,7 @@
     var id = opts.id;
     var amenLabel = opts.amenLabel || '🙏 함께 기도해요';
     var busy = false;
+    var editingId = null;
 
     var ta = root.querySelector('#' + id + 'Text');
     var sendBtn = root.querySelector('#' + id + 'Send');
@@ -146,12 +153,12 @@
         var open = list.filter(function (p) { return !isAnswered(p); });
         var done = list.filter(isAnswered);
         html_ += groupHtml('🙏 기도 중', open.length ? open.length + '개' : '', open, amenLabel,
-          open.length ? '' : '기도 중인 제목이 없어요 — 모두 응답됐어요 🙌');
+          open.length ? '' : '기도 중인 제목이 없어요 — 모두 응답됐어요 🙌', editingId);
         if (done.length) {
-          html_ += groupHtml('🙌 응답됨', done.length + '건', done, amenLabel, '');
+          html_ += groupHtml('🙌 응답됨', done.length + '건', done, amenLabel, '', editingId);
         }
       } else {
-        html_ = postsHtml(list, amenLabel);
+        html_ = postsHtml(list, amenLabel, editingId);
       }
       feedEl.innerHTML = html_;
       feedEl.querySelectorAll('[data-amen]').forEach(function (btn) {
@@ -162,6 +169,20 @@
       });
       feedEl.querySelectorAll('[data-del]').forEach(function (btn) {
         btn.addEventListener('click', function () { removePost(btn.dataset.del); });
+      });
+      feedEl.querySelectorAll('[data-edit]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          editingId = btn.dataset.edit;
+          paint();
+          var box = feedEl.querySelector('[data-edit-text]');
+          if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+        });
+      });
+      feedEl.querySelectorAll('[data-edit-cancel]').forEach(function (btn) {
+        btn.addEventListener('click', function () { editingId = null; paint(); });
+      });
+      feedEl.querySelectorAll('[data-edit-save]').forEach(function (btn) {
+        btn.addEventListener('click', function () { saveEdit(btn.dataset.editSave); });
       });
     }
 
@@ -218,6 +239,21 @@
         CQ.toast(on ? '응답됨으로 표시했어요 🙌' : '다시 기도 중으로 돌렸어요');
       } catch (err) {
         CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
+      }
+    }
+
+    async function saveEdit(postId) {
+      var box = feedEl.querySelector('[data-edit-text="' + postId + '"]');
+      var body = box ? (box.value || '').trim() : '';
+      if (!body) { CQ.toast('내용을 적어 주세요'); if (box) box.focus(); return; }
+      try {
+        await CQ.DB.updatePrayer(postId, body);
+        editingId = null;
+        await CQ.refresh();
+        paint();
+        CQ.toast('수정했어요 ✏️');
+      } catch (err) {
+        CQ.toast(err && err.message ? err.message : '수정하지 못했어요');
       }
     }
 

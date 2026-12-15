@@ -263,6 +263,14 @@
       });
       return rows && rows[0];
     },
+    updatePrayer: async function (id, body) {
+      await rq('/prayers?id=eq.' + encodeURIComponent(id), {
+        method: 'PATCH',
+        body: { body: body },
+        headers: { Prefer: 'return=minimal' }
+      });
+      return true;
+    },
     deletePrayer: async function (id) {
       await rq('/prayers?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
     },
@@ -402,6 +410,14 @@
       CQ.storeSet(K.prayers, list);
       return full;
     },
+    updatePrayer: async function (id, body) {
+      var list = readList(K.prayers);
+      var hit = list.find(function (p) { return p.id === id; });
+      if (!hit) return false;
+      hit.body = body;
+      if (!CQ.storeSet(K.prayers, list)) throw new Error('이 브라우저에 저장하지 못했어요');
+      return true;
+    },
     deletePrayer: async function (id) {
       CQ.storeSet(K.prayers, readList(K.prayers).filter(function (p) { return p.id !== id; }));
       var amens = CQ.storeGet(K.amens, {});
@@ -524,6 +540,7 @@
     saveCheck: function (row) { return impl.saveCheck(row); },
     prayers: function (limit, kind) { return impl.prayers(limit, kind); },
     addPrayer: function (row) { return impl.addPrayer(row); },
+    updatePrayer: function (id, body) { return impl.updatePrayer(id, body); },
     deletePrayer: function (id) { return impl.deletePrayer(id); },
     setAmen: function (prayerId, memberId, on) { return impl.setAmen(prayerId, memberId, on); },
     setPrayerAnswered: function (id, answered) { return impl.setPrayerAnswered(id, answered); },
