@@ -93,10 +93,10 @@
     st.el = container;
     container.innerHTML =
       '<div class="card">' +
-        '<div class="card-head" style="align-items:flex-start;margin-bottom:2px">' +
+        '<div class="card-head">' +
           '<div style="min-width:0">' +
             '<div class="kicker" id="rdDate">오늘</div>' +
-            '<h2 class="card-title" id="rdTitle" style="margin:3px 0 0">오늘 읽은 성경</h2>' +
+            '<h2 class="card-title" id="rdTitle">오늘 읽은 성경</h2>' +
           '</div>' +
           '<button class="btn btn-ghost btn-sm hidden" id="rdToday" type="button">오늘로</button>' +
         '</div>' +
@@ -115,10 +115,10 @@
         '<div class="read-note" id="rdWho"></div>' +
       '</div>' +
       '<div class="card">' +
-        '<div class="card-head" style="margin-bottom:2px">' +
+        '<div class="card-head">' +
           '<div style="min-width:0">' +
             '<div class="kicker plain" id="sdKicker">이번 주 주일예배</div>' +
-            '<h2 class="card-title" style="margin:3px 0 0">주일예배 참석</h2>' +
+            '<h2 class="card-title">주일예배 참석</h2>' +
           '</div>' +
           '<span class="chip" id="sdChip">0/3</span>' +
         '</div>' +
@@ -128,10 +128,10 @@
         '<div class="read-note" id="sdNote"></div>' +
       '</div>' +
       '<div class="card">' +
-        '<div class="card-head" style="margin-bottom:10px">' +
+        '<div class="card-head">' +
           '<div>' +
             '<div class="kicker plain" id="wkRange">이번 주</div>' +
-            '<h2 class="card-title" style="margin:3px 0 0">내 기록</h2>' +
+            '<h2 class="card-title">내 기록</h2>' +
           '</div>' +
           '<span class="chip" id="wkTotal">0장</span>' +
         '</div>' +
