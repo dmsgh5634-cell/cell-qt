@@ -51,7 +51,7 @@
   var yearPrayerOk = true;                  // false가 되면 members.year_prayer 없이 읽고 쓴다
 
   // 한 해 기도제목 길이 제한 — 화면(input maxlength)과 저장이 같은 값을 씁니다.
-  var YEAR_PRAYER_MAX = 80;
+  var YEAR_PRAYER_MAX = 200;
 
   function isMissingColumn(err, column) {
     if (!err) return false;

@@ -1432,14 +1432,16 @@ h3.title-sm {
 .yp-text.none { color: var(--ink-faint); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yp-tag {
   flex: none;
-  align-self: center;
-  font-size: 10.5px;
-  font-weight: 700;
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 600;
   color: var(--ink-faint);
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 2px 7px;
+  padding: 1px 5px;
   line-height: 1.2;
+  opacity: 0.78;
 }
 .yp-row.me .yp-tag { color: var(--accent); border-color: transparent; background: var(--surface); }
 
