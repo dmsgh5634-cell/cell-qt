@@ -46,6 +46,7 @@
      서버가 42703(칸 없음)으로 되돌려 주면 그 칸만 빼고 다시 주고받습니다. */
   var answeredOk = true;                    // false가 되면 answered_at 없이 읽는다
   var photosOk = true;                      // false가 되면 photos 없이 저장한다
+  var colorOk = true;                       // false가 되면 members.color 없이 읽고 쓴다
 
   function isMissingColumn(err, column) {
     if (!err) return false;
@@ -71,6 +72,14 @@
     var err = new Error('‘응답됨’ 표시를 저장하지 못했어요 — Supabase에서 schema.sql을 한 번 실행해 주세요');
     err.friendly = true;
     err.detail = 'prayers 표에 answered_at 칸(또는 update 권한)이 아직 없습니다. schema.sql을 SQL Editor에서 실행하면 생깁니다.';
+    return err;
+  }
+
+  // 프로필 색깔(members.color) 칸이 아직 없을 때 — 앱을 멈추지 않고 무엇을 하면 되는지 알려 줍니다.
+  function colorSetupError() {
+    var err = new Error('색깔을 저장하지 못했어요 — schema.sql을 한 번 실행해 주세요');
+    err.friendly = true;
+    err.detail = 'members 표에 color 칸(그리고 members_update 정책·update 권한)이 아직 없습니다. schema.sql을 SQL Editor에서 실행하면 생깁니다.';
     return err;
   }
 
@@ -164,8 +173,20 @@
 
   var remote = {
     members: async function () {
-      var rows = await rq('/members?select=id,name,created_at&order=created_at.asc');
-      return rows || [];
+      // color 칸은 나중에 더한 칸 — 아직 alter table 전이면 그 칸만 빼고 다시 받습니다.
+      var rows = null;
+      try {
+        rows = await rq('/members?select=' + (colorOk ? 'id,name,color,created_at' : 'id,name,created_at') +
+          '&order=created_at.asc');
+      } catch (err) {
+        if (!colorOk || !isMissingColumn(err, 'color')) throw err;
+        colorOk = false;
+        rows = await rq('/members?select=id,name,created_at&order=created_at.asc');
+      }
+      return (rows || []).map(function (r) {
+        r.color = r.color && CQ.isAvatarColor(r.color) ? String(r.color).toLowerCase() : null;
+        return r;
+      });
     },
     addMember: async function (name) {
       var rows = await rq('/members?select=id,name,created_at', {
@@ -177,6 +198,28 @@
     },
     removeMember: async function (id) {
       await rq('/members?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+    },
+    // 프로필 색깔 — members 한 줄의 color 칸만 바꿉니다.
+    updateMemberColor: async function (id, color) {
+      var value = color && CQ.isAvatarColor(color) ? String(color).toLowerCase() : null;
+      if (color && !value) fail('이 색은 쓸 수 없어요');
+      try {
+        await rq('/members?id=eq.' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: { color: value },
+          headers: { Prefer: 'return=minimal' }
+        });
+      } catch (err) {
+        if (isMissingColumn(err, 'color')) { colorOk = false; throw colorSetupError(); }
+        if (err && (err.status === 401 || err.status === 403 || err.code === '42501')) {
+          var denied = new Error('색깔을 저장할 권한이 없어요 — schema.sql을 한 번 더 실행해 주세요');
+          denied.friendly = true;
+          throw denied;
+        }
+        throw err;
+      }
+      colorOk = true;
+      return true;
     },
     /* 날짜 범위로 daily_checks 를 받습니다.
        나눔·출석 탭은 이번 주(일~토)만, 성경 탭 달력은 보는 달 한 달치를
@@ -377,6 +420,20 @@
       CQ.storeSet(K.members, readList(K.members).filter(function (m) { return m.id !== id; }));
       CQ.storeSet(K.checks, readList(K.checks).filter(function (c) { return c.member_id !== id; }));
     },
+    // 데모 저장소의 구역원 줄에 color 를 넣습니다 (null 이면 원래 해시 색으로 돌아감)
+    updateMemberColor: async function (id, color) {
+      var value = color && CQ.isAvatarColor(color) ? String(color).toLowerCase() : null;
+      if (color && !value) fail('이 색은 쓸 수 없어요');
+      var list = readList(K.members);
+      var hit = null;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) { hit = list[i]; break; }
+      }
+      if (!hit) fail('구역원을 찾지 못했어요 — 새로고침한 뒤 다시 해 주세요');
+      hit.color = value;
+      if (!CQ.storeSet(K.members, list)) fail('이 브라우저에 저장하지 못했어요 — 저장 공간이 가득 찼는지 확인해 주세요');
+      return true;
+    },
     checks: async function (weekStart, weekEnd) {
       return readList(K.checks).filter(function (c) {
         return c.day >= weekStart && c.day <= weekEnd;
@@ -555,6 +612,7 @@
     members: function () { return impl.members(); },
     addMember: function (name) { return impl.addMember(name); },
     removeMember: function (id) { return impl.removeMember(id); },
+    updateMemberColor: function (id, color) { return impl.updateMemberColor(id, color); },
     checks: function (weekStart, weekEnd) { return impl.checks(weekStart, weekEnd); },
     saveCheck: function (row) { return impl.saveCheck(row); },
     prayers: function (limit, kind) { return impl.prayers(limit, kind); },
@@ -576,6 +634,8 @@
     supportsAnswered: function () { return answeredOk; },
     // cell_meeting.photos 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsPhotos: function () { return photosOk; },
+    // members.color 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsColor: function () { return colorOk; },
 
     onChange: function (cb) { listeners.push(cb); },
 

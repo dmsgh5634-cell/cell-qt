@@ -40,6 +40,10 @@ create table if not exists public.members (
 
 create unique index if not exists members_name_uniq on public.members (btrim(name));
 
+-- 프로필 색깔 — 구역원이 고른 팔레트 색(#3f6b52 같은 값). 비어 있으면 앱이 이름으로 색을 정한다 (2026-12-16)
+alter table public.members
+  add column if not exists color text;
+
 -- ---------------------------------------------------------- 날짜별 체크
 create table if not exists public.daily_checks (
   member_id     uuid not null references public.members(id) on delete cascade,
@@ -131,9 +135,13 @@ alter table public.cell_meeting  enable row level security;
 -- members
 drop policy if exists members_read   on public.members;
 drop policy if exists members_insert on public.members;
+drop policy if exists members_update on public.members;
 create policy members_read   on public.members for select to anon, authenticated using (true);
 create policy members_insert on public.members for insert to anon, authenticated
   with check (char_length(btrim(name)) between 1 and 12);
+-- 프로필 색깔은 기존 줄을 고치는 일이라 update 정책이 따로 필요합니다 (이름은 그대로 두고 color만 바뀝니다)
+create policy members_update on public.members for update to anon, authenticated
+  using (true) with check (char_length(btrim(name)) between 1 and 12);
 
 -- daily_checks
 drop policy if exists checks_read   on public.daily_checks;
@@ -178,6 +186,7 @@ create policy meeting_update on public.cell_meeting for update to anon, authenti
 --  표별 권한 (RLS 정책과 별개로 필요)
 -- ===========================================================================
 grant select, insert on public.members       to anon, authenticated;
+grant update on public.members                      to anon, authenticated;   -- 프로필 색깔
 grant select, insert, update on public.daily_checks to anon, authenticated;
 grant select, insert, delete on public.prayers      to anon, authenticated;
 grant update on public.prayers                      to anon, authenticated;   -- '응답됨' 체크

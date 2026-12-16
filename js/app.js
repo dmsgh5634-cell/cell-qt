@@ -177,12 +177,33 @@
     if (pane && app.rendered[app.tab] && pane.refresh) pane.refresh();
   }
 
+  /* 프로필 색깔을 바꾼 직후 — 머리 아바타와 구역원 색을 쓰는 탭을 한꺼번에 다시 그립니다.
+     큐티 탭은 구역원 색을 쓰지 않고 refresh가 서버를 다시 부르므로 여기서는 건너뜁니다. */
+  var COLOR_PANES = ['bible', 'community', 'prayer', 'meeting', 'attendance'];
+  function repaintColors() {
+    renderHeader();
+    COLOR_PANES.forEach(function (id) {
+      var pane = CQ.panes[id];
+      if (pane && app.rendered[id] && typeof pane.refresh === 'function') {
+        try { pane.refresh(); } catch (err) { /* 다음 새로고침에서 맞춰집니다 */ }
+      }
+    });
+  }
+
   /* ------------------------------------------------------- 내 이름 시트 */
   CQ.openMemberSheet = function () {
     var body = CQ.openSheet({
       title: '내 이름 고르기',
       html:
         '<p class="tiny muted" style="margin:0 0 12px">체크와 나눔은 이 이름으로 남습니다. 이 기기에 기억해 둘게요.</p>' +
+        '<div class="color-block">' +
+          '<div class="color-head">' +
+            '<span class="color-title">내 프로필 색깔</span>' +
+            '<span class="tiny faint">부부는 같은 색으로</span>' +
+          '</div>' +
+          '<div class="swatch-row" id="msColors" role="group" aria-label="내 프로필 색깔"></div>' +
+          '<p class="tiny faint color-hint" id="msColorHint"></p>' +
+        '</div>' +
         '<div class="member-list" id="msList"></div>' +
         '<div class="add-row">' +
           '<input id="msNew" maxlength="12" placeholder="새 구역원 이름" autocomplete="off">' +
@@ -191,6 +212,11 @@
         '<p class="tiny faint" style="margin:10px 0 0">이름은 12자까지. 구역원이 늘면 여기서 바로 추가하면 됩니다.</p>',
       onMount: function (root) {
         var list = root.querySelector('#msList');
+        var colorHost = root.querySelector('#msColors');
+        var colorHint = root.querySelector('#msColorHint');
+        var savingColor = false;
+
+        function me() { return CQ.state.memberById(CQ.state.me); }
 
         function draw() {
           list.innerHTML = CQ.state.members.map(function (m) {
@@ -208,6 +234,63 @@
           });
         }
 
+        /* 색깔 10개 — 지금 내 색에 체크 표시 */
+        function drawColors() {
+          var m = me();
+          if (!m) {
+            colorHost.innerHTML = '';
+            colorHint.textContent = '이름을 먼저 고르면 색깔을 고를 수 있어요';
+            return;
+          }
+          var now = CQ.memberColor(m);
+          colorHost.innerHTML = CQ.AVATAR_COLORS.map(function (c) {
+            var on = c === now;
+            return '<button class="swatch' + (on ? ' on' : '') + '" type="button" data-c="' + c + '"' +
+              ' style="background:' + c + '" aria-label="이 색으로" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+              (on ? '<span class="swatch-tick" aria-hidden="true">✓</span>' : '') + '</button>';
+          }).join('');
+
+          // 부부·가족이 같은 색을 골랐는지 바로 보이게 — 같은 색을 쓰는 다른 구역원 이름
+          var others = CQ.state.members.filter(function (o) {
+            return o.id !== m.id && CQ.memberColor(o) === now;
+          }).map(function (o) { return o.name; });
+          colorHint.textContent = others.length
+            ? '지금 ' + others.slice(0, 3).join(', ') +
+              (others.length > 3 ? ' 외 ' + (others.length - 3) + '명' : '') + ' 님이 같은 색이에요'
+            : '같은 색을 고르면 한 색으로 맞춰 보여요';
+        }
+
+        function drawAll() { draw(); drawColors(); }
+
+        colorHost.addEventListener('click', async function (event) {
+          var btn = event.target.closest('.swatch');
+          if (!btn || savingColor) return;
+          var color = btn.dataset.c;
+          if (!CQ.isAvatarColor(color)) return;
+          var m = me();
+          if (!m || CQ.memberColor(m) === color) return;    // 이미 그 색
+
+          var before = m.color || null;
+          savingColor = true;
+          m.color = color;              // 저장을 기다리지 않고 화면부터 바로 바꿉니다
+          drawAll();
+          repaintColors();
+          try {
+            await CQ.DB.updateMemberColor(m.id, color);
+            await CQ.refresh();         // 서버에 들어간 값으로 한 번 더 맞춥니다
+            drawAll();
+            CQ.toast('프로필 색깔을 바꿨어요');
+          } catch (err) {
+            var now = me();
+            if (now) now.color = before;
+            drawAll();
+            repaintColors();
+            CQ.toast(err && err.message ? err.message : '색깔을 저장하지 못했어요');
+          } finally {
+            savingColor = false;
+          }
+        });
+
         async function addMember() {
           var input = root.querySelector('#msNew');
           var name = (input.value || '').trim();
@@ -222,7 +305,7 @@
             var row = await CQ.DB.addMember(name);
             input.value = '';
             await CQ.refresh();
-            draw();
+            drawAll();
             if (row && row.id) {
               selectMember(row.id);
               CQ.closeSheet();
@@ -239,7 +322,7 @@
         root.querySelector('#msNew').addEventListener('keydown', function (event) {
           if (event.key === 'Enter') { event.preventDefault(); addMember(); }
         });
-        draw();
+        drawAll();
       }
     });
     if (body) {

@@ -100,10 +100,19 @@ window.CQ = window.CQ || {};
   };
 
   /* ---------- 사람 ---------- */
+  // 프로필 색깔 10가지 — 구역원이 직접 고를 수 있는 팔레트입니다.
+  // 고른 색이 없으면 예전처럼 이름/아이디 해시로 색을 정합니다(기존 색 그대로 유지).
   var COLORS = ['#3f6b52', '#3c6788', '#ad5540', '#7d5a94', '#a97c37', '#4a7a6e', '#a3546a', '#5f6b3a', '#7a6446', '#3f5d7a'];
+  CQ.AVATAR_COLORS = COLORS.slice();
+
+  // 저장된 색이 팔레트 안의 값일 때만 인정합니다 (직접 넣은 값·오타 방지).
+  CQ.isAvatarColor = function (color) {
+    return typeof color === 'string' && COLORS.indexOf(String(color).toLowerCase()) >= 0;
+  };
 
   CQ.memberColor = function (member) {
     if (!member) return COLORS[0];
+    if (member.color && CQ.isAvatarColor(member.color)) return String(member.color).toLowerCase();
     var key = String(member.id || member.name || '');
     var sum = 0;
     for (var i = 0; i < key.length; i++) sum = (sum + key.charCodeAt(i) * (i + 1)) % 9973;
