@@ -314,9 +314,11 @@
         (future ? ' disabled' : '') +
         ' aria-pressed="' + (day === st.day ? 'true' : 'false') + '"' +
         ' aria-label="' + CQ.esc(label) + '">' +
-        '<span class="d-top"><span class="d-num">' + d + '</span>' +
-          (wh ? '<span class="d-wh" aria-hidden="true">🏠</span>' : '') + '</span>' +
-        '<span class="d-dot' + (qt ? ' on' : '') + '" aria-hidden="true"></span>' +
+        '<span class="d-num">' + d + '</span>' +
+        '<span class="d-mid" aria-hidden="true">' +
+          '<span class="d-dot' + (qt ? ' on' : '') + '"></span>' +
+          (wh ? '<span class="d-wh">🏠</span>' : '') +
+        '</span>' +
         '<span class="d-ch">' + (n > 0 ? n : '') + '</span>' +
       '</button>';
     }
