@@ -178,8 +178,12 @@
     removeMember: async function (id) {
       await rq('/members?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
     },
+    /* 날짜 범위로 daily_checks 를 받습니다.
+       나눔·출석 탭은 이번 주(일~토)만, 성경 탭 달력은 보는 달 한 달치를
+       (이번 주가 그 달에 걸치지 않으면 이번 주까지 함께) 요청합니다.
+       구역원 10명 × 31일 ≈ 310줄이라 한 번에 받아도 가볍습니다. */
     checks: async function (weekStart, weekEnd) {
-      var tail = '&day=gte.' + weekStart + '&day=lte.' + weekEnd + '&order=day.asc';
+      var tail = '&day=gte.' + weekStart + '&day=lte.' + weekEnd + '&order=day.asc&limit=2000';
       var rows = null;
       var tries = 0;
       while (rows === null) {

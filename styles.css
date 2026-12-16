@@ -728,10 +728,11 @@ h3.title-sm {
 .foot-nav { display: flex; gap: 8px; margin-top: 4px; }
 .foot-nav .btn { flex: 1; }
 
-/* ---------- 성경 (읽은 장수 · 가정예배 기록) ----------
-   이 탭만 세로 리듬을 조금 타이트하게 잡습니다. 폰 한 화면(375×812)에 카드 세 장이
-   스크롤 없이 들어오도록 '사이 여백'만 줄이고, 글자 크기와 터치 영역(44px 이상)은
-   그대로 둡니다. 다른 탭은 건드리지 않도록 모두 #pane-bible 안에서만 씁니다. */
+/* ---------- 성경 (월간 달력 · 읽은 장수 · 가정예배 기록) ----------
+   `오늘의 큐티` 미니앱의 달력 화면과 같은 결로 맞췄습니다. 폰 한 화면(375×812)에
+   달력 카드와 체크 카드가 스크롤 없이 들어오도록 여백을 타이트하게 잡되,
+   글자 크기와 터치 영역(−/+, 가정예배 44px)은 그대로 둡니다.
+   다른 탭은 건드리지 않도록 모두 #pane-bible 안에서만 씁니다. */
 #pane-bible .card { padding: 14px; margin-bottom: 10px; }
 #pane-bible .card-head {
   align-items: flex-start;
@@ -742,94 +743,6 @@ h3.title-sm {
 #pane-bible .card-title { font-size: 17.5px; line-height: 1.25; margin: 2px 0 0; }
 #pane-bible .divider { margin: 9px 0; }
 
-.read-stepper {
-  display: grid;
-  grid-template-columns: 56px 1fr 56px;
-  align-items: center;
-  gap: 10px;
-  margin: 9px 0 0;
-}
-.read-btn {
-  height: 54px;
-  border-radius: 16px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
-}
-.read-btn:active { transform: scale(0.94); background: var(--surface-2); }
-.read-btn:disabled { opacity: 0.32; pointer-events: none; }
-.read-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.read-num {
-  text-align: center;
-  font-family: var(--font-display);
-  font-size: clamp(32px, 10vw, 38px);
-  font-weight: 700;
-  line-height: 1.05;
-  color: var(--ink-faint);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-.read-num.on { color: var(--accent); }
-.read-num.on small { color: var(--accent); opacity: 0.75; }
-.read-num small {
-  font-family: var(--font-read);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-faint);
-  margin-left: 3px;
-  vertical-align: 5px;
-  letter-spacing: 0;
-}
-.read-note {
-  text-align: center;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--ink-faint);
-  margin-top: 4px;
-  min-height: 16px;
-}
-
-.worship-big {
-  width: 100%;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 11px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 700;
-  text-align: left;
-  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
-}
-.worship-big:active { transform: scale(0.99); }
-.worship-big:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.worship-ico { font-size: 16px; line-height: 1; flex: none; }
-.worship-label { flex: 1; min-width: 0; }
-.worship-box {
-  width: 21px;
-  height: 21px;
-  border-radius: 50%;
-  border: 1.5px solid var(--line-strong);
-  display: grid;
-  place-items: center;
-  flex: none;
-  font-size: 11.5px;
-  font-weight: 700;
-}
-.worship-big.on { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
-.worship-big.on .worship-box { background: var(--accent-ink); border-color: transparent; color: var(--accent); }
-.worship-big.on .worship-box::after { content: '✓'; }
 
 /* 이번 주 출석 — 1부 · 2부 · 저녁 · 구역모임 (한 줄에 네 개) */
 .sunday-grid {
@@ -872,38 +785,288 @@ h3.title-sm {
 .sd-btn[aria-pressed="true"] .sd-tick { background: var(--accent-ink); border-color: transparent; color: var(--accent); }
 .sd-btn[aria-pressed="true"] .sd-tick::after { content: '✓'; }
 
-.wk-grid {
+.mo-card { padding: 12px 10px 10px; }
+.mo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+  margin-bottom: 4px;
+}
+.mo-month {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--gold);
+}
+.mo-nav { display: flex; gap: 6px; flex: none; }
+.mo-nav-btn {
+  width: 32px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1;
+}
+.mo-nav-btn:active { transform: scale(0.95); }
+.mo-nav-btn:disabled { opacity: 0.3; pointer-events: none; }
+.mo-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mo-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 0 4px;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  color: var(--ink-soft);
+}
+.mo-legend .lg { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.mo-legend .dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+}
+
+.mo-weekdays {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 5px;
-  margin-top: 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
 }
-.wk-cell {
+.mo-weekdays .sun { color: var(--terra); }
+.mo-weekdays .sat { color: var(--blue); }
+
+.mo-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.mo-blank { min-height: 42px; }
+.mo-day {
+  min-height: 42px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 6px 1px 5px;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--surface);
-  color: var(--ink);
+  justify-content: flex-start;
+  gap: 1px;
+  padding: 3px 1px 2px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-soft);
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
-.wk-cell .wd { font-size: 10px; line-height: 1.1; color: var(--ink-faint); }
-.wk-cell .wn { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; line-height: 1.1; color: var(--ink-soft); }
-.wk-cell:first-child .wd, .wk-cell:first-child .wn { color: var(--terra); }
-.wk-cell:last-child .wd, .wk-cell:last-child .wn { color: var(--blue); }
-.wk-cell .wnum { font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; color: var(--ink); line-height: 1.2; margin-top: 2px; }
-.wk-cell .wmark { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
-.wk-cell .wmark.on { background: var(--terra); }
-.wk-cell.today .wd, .wk-cell.today .wn { color: var(--accent); }
-.wk-cell.sel { border-color: var(--accent); background: var(--accent-soft); }
-.wk-cell.sel .wnum { color: var(--accent); font-weight: 700; }
-.wk-cell.future { opacity: 0.34; pointer-events: none; }
-.wk-cell:active { transform: scale(0.96); }
-.wk-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mo-day.has { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+.mo-day.today { border-color: var(--accent); }
+.mo-day.sel {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mo-day.future { opacity: 0.32; }
+.mo-day:active { transform: scale(0.94); }
+.mo-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mo-day .d-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 13px;
+}
+.mo-day .d-num {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-soft);
+}
+.mo-day.has .d-num { color: var(--ink); }
+.mo-day.sun .d-num { color: var(--terra); }
+.mo-day.sat .d-num { color: var(--blue); }
+.mo-day.today .d-num, .mo-day.sel .d-num { color: var(--accent); }
+.mo-day .d-wh { font-size: 9px; line-height: 1; margin-left: -1px; }
+.mo-day .d-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+.mo-day .d-dot.on { background: var(--accent); }
+.mo-day .d-ch {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  min-height: 10px;
+  color: var(--ink);
+}
+.mo-day.sel .d-ch { color: var(--accent); }
+
+.mo-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-top: 6px;
+}
+.mo-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+.mo-stat b {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.mo-stat span {
+  font-size: 10.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 아래 체크 카드 — 고른 날의 장수·가정예배 */
+#pane-bible .mo-today { padding: 12px 14px 11px; margin-bottom: 0; }
+.mo-today-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mo-today-label {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  min-width: 0;
+}
+.mo-today-label .md {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  letter-spacing: 0;
+}
+.mo-who-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.mo-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-who i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.mo-week-total { font-size: 11.5px; color: var(--ink-faint); white-space: nowrap; }
+.mo-week-total b { font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
+
+.mo-step-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.mo-step { display: flex; align-items: center; gap: 6px; flex: none; }
+.mo-step-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.mo-step-btn:active { transform: scale(0.94); background: var(--surface-2); }
+.mo-step-btn:disabled { opacity: 0.32; pointer-events: none; }
+.mo-step-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mo-step-val {
+  min-width: 52px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.mo-step-val.on { color: var(--accent); }
+.mo-step-val small {
+  font-family: var(--font-read);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  margin-left: 2px;
+  vertical-align: 4px;
+  letter-spacing: 0;
+}
+.mo-step-val.on small { color: var(--accent); opacity: 0.75; }
+
+.mo-worship {
+  margin-left: auto;
+  height: 44px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+}
+.mo-worship:active { transform: scale(0.97); }
+.mo-worship:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mo-worship[aria-checked="true"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+
+.mo-today-foot {
+  margin-top: 6px;
+  min-height: 15px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+}
+.mo-today-foot b { font-family: var(--font-mono); color: var(--ink-soft); }
 
 /* ---------- 현황 ---------- */
 .week-strip {
@@ -1011,6 +1174,15 @@ h3.title-sm {
   font-size: 12.5px;
   color: var(--ink-soft);
   margin-top: 10px;
+}
+/* 작은 안내 한 줄 (출석 탭이 씁니다) */
+.read-note {
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-faint);
+  margin-top: 4px;
+  min-height: 16px;
 }
 #pane-bible .summary-bar { margin-top: 8px; }
 .summary-bar b { color: var(--ink); font-family: var(--font-mono); }

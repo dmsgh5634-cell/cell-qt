@@ -1,49 +1,101 @@
 /* ==========================================================================
-   탭 2 — 성경 (오늘 읽은 장수 · 가정예배 기록)
+   탭 2 — 성경 (월간 달력 · 오늘 읽은 장수 · 가정예배 기록)
    --------------------------------------------------------------------------
-   본문·음성은 두지 않습니다. 구역원마다 읽는 진도가 달라서, 각자 읽은 만큼
-   `− / +` 로 장수만 남기고 가정예배를 체크하는 화면입니다.
+   `오늘의 큐티` 미니앱의 달력 화면과 같은 모양으로 맞췄습니다.
+     위 : 이번 달 달력 (날짜마다 큐티 완료 점 · 읽은 장수 · 가정예배 표시) + 콤팩트 통계
+     아래: 고른 날의 체크 카드 (− 장 + · 가정예배)
+
+   구역 앱은 사람마다 자기 기록만 다룹니다 — 달력도 체크 카드도 지금 고른
+   내 이름(CQ.state.me)의 기록만 보여 주고 고칩니다.
+   (구역 전체 가정예배 인원은 아래 카드에 '몇/몇명'으로만 안내합니다)
 
    저장은 나눔 탭과 같은 daily_checks 한 줄입니다.
      총 장수 = popcount(read_mask) + extra_chapters
-   `오늘의 큐티` 미니앱도 같은 두 칸을 쓰므로 숫자가 늘 같습니다.
+   `오늘의 큐티` 미니앱도 같은 두 칸(과 qt_done · worship_done)을 쓰므로 숫자가 늘 같습니다.
      +  : extra_chapters + 1
      −  : extra_chapters 가 있으면 하나 줄이고,
           없으면 read_mask 의 가장 높은 비트를 끈다 (0장까지 막힘없이)
 
-   이번 주 주일예배(1부·2부·저녁) 체크는 `출석` 탭(js/attendance.js)이 맡는다 —
-   같은 daily_checks 줄의 sunday_mask 를 쓰지만, 이 탭은 그 칸을 건드리지 않고
-   저장할 때 지금 값을 그대로 함께 보낸다(덮어쓰지 않도록).
+   날짜 기준: 이 탭의 기록 날짜는 새벽 4시까지 전날로 셉니다(미니앱과 같게).
+   웹앱 전체(주 시작·나눔 탭)는 자정 기준 그대로입니다.
+
+   주일예배(1부·2부·저녁) 체크는 `출석` 탭이 맡습니다 — 저장할 때 그 칸(sunday_mask)은
+   읽어 둔 값을 그대로 함께 보내 덮어쓰지 않습니다.
    ========================================================================== */
 (function (CQ) {
   'use strict';
 
+  var WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'];
+  var FRESH_MS = 60000;      // 달력 자료를 이만큼은 다시 받지 않는다 (30초 새로고침마다 요청하지 않도록)
+  var MAX_EXTRA = 150;
+
   var st = {
     el: null,
-    day: null,            // 지금 기록하는 날 (기본: 오늘, 아래 today() 기준)
-    saving: false,        // 저장 줄이 도는 중인지
-    warned: false         // '칸이 없다' 안내는 한 번만
+    month: null,        // 보고 있는 달 { y, m(0~11) }
+    day: null,          // 고친 날 (없으면 안내 카드)
+    rows: [],           // 달력 기간에 받아 온 daily_checks (구역원 전부)
+    index: {},          // 'member|day' → 그 줄
+    range: null,        // { start, end, key } 받아 둔 기간
+    loadedAt: 0,
+    error: '',
+    saving: false,
+    warned: false
   };
 
-  var pending = {};       // day -> { mask, extra, sunday }  화면에 먼저 보여 주고 저장은 뒤따라
-  var queue = [];         // 저장할 날짜 (누른 순서대로 하나씩)
+  var pending = {};     // day -> { mask, extra, sunday, worship }  화면에 먼저 보여 주고 저장은 뒤따라
+  var queue = [];       // 저장할 날짜 (누른 순서대로 하나씩)
+  var inflight = null;  // 달력 자료를 받는 중인 약속
 
   function me() { return CQ.state.me; }
-  // 성경 장수는 미니앱과 같은 기준 — 새벽 4시까지는 전날로 센다.
-  // (웹앱 전체 날짜는 자정 기준 그대로, 이 탭의 기록 날짜만 맞춘다)
+
+  /* 성경 장수는 미니앱과 같은 기준 — 새벽 4시까지는 전날로 센다. */
   function today() {
     var d = new Date();
     if (d.getHours() < 4) d.setDate(d.getDate() - 1);
     return CQ.ymd(d);
   }
-  st.day = today();
-  function blank(day) {
-    return { member_id: me(), day: day, qt_done: false, read_mask: 0, worship_done: false, extra_chapters: 0, sunday_mask: 0 };
+
+  /* --------------------------------------------------------------- 날짜 */
+  function ymd(y, m, d) { return CQ.ymd(new Date(y, m, d)); }
+  function monthOf(day) {
+    var d = CQ.parseYmd(day);
+    return { y: d.getFullYear(), m: d.getMonth() };
   }
-  function rowOf(day) {
-    return Object.assign(blank(day), CQ.state.checkFor(me(), day) || {});
+  function sameMonth(a, b) { return a.y === b.y && a.m === b.m; }
+  function inMonth(day, mon) { return sameMonth(monthOf(day), mon); }
+  function shiftMonths(mon, delta) {
+    var d = new Date(mon.y, mon.m + delta, 1);
+    return { y: d.getFullYear(), m: d.getMonth() };
+  }
+  function monthFirst(mon) { return ymd(mon.y, mon.m, 1); }
+  function monthLast(mon) { return ymd(mon.y, mon.m, new Date(mon.y, mon.m + 1, 0).getDate()); }
+
+  /* 달력에 필요한 기간 — 이번 달 + (이번 달이 걸치지 않으면) 지금 주.
+     이번 주 장수 통계와 지난달 말·이번달 초 기록이 비지 않게 함께 받습니다. */
+  function rangeFor(mon) {
+    var start = monthFirst(mon);
+    var end = monthLast(mon);
+    var weekStart = CQ.state.weekStart || CQ.weekStartOf(today());
+    var weekEnd = CQ.weekEndOf(weekStart);
+    if (weekStart < start) start = weekStart;
+    if (weekEnd > end) end = weekEnd;
+    return { start: start, end: end, key: mon.y + '-' + mon.m };
   }
 
+  /* --------------------------------------------------------------- 값 */
+  function blank(day) {
+    return {
+      member_id: me(), day: day, qt_done: false, read_mask: 0,
+      worship_done: false, extra_chapters: 0, sunday_mask: 0
+    };
+  }
+  function rowOf(day, memberId) {
+    var id = memberId || me();
+    if (!id || !day) return null;
+    var hit = st.index[id + '|' + day];
+    if (hit) return hit;
+    return CQ.state.checkFor(id, day);      // 아직 못 받았으면 이번 주 자료에서
+  }
   /* read_mask 는 0~31(5비트) — 나눔 탭의 bitCount 와 같은 셈 */
   function popcount(mask) {
     var n = 0;
@@ -56,193 +108,346 @@
     }
     return 0;
   }
-  // 화면에 보이는 값 — 저장이 끝나기 전에는 누른 값을 그대로 보여 준다
   function savedOf(row) {
+    if (!row) return { mask: 0, extra: 0, sunday: 0, worship: false };
     return {
       mask: (Number(row.read_mask) || 0) & 31,
       extra: Number(row.extra_chapters) || 0,
-      sunday: Number(row.sunday_mask) || 0
+      sunday: Number(row.sunday_mask) || 0,
+      worship: Boolean(row.worship_done)
     };
   }
   function sameValue(a, b) {
-    return a.mask === b.mask && a.extra === b.extra && a.sunday === b.sunday;
+    return a.mask === b.mask && a.extra === b.extra &&
+      a.sunday === b.sunday && a.worship === b.worship;
   }
-  function shown(day) {
-    return pending[day] || savedOf(rowOf(day));
-  }
+  // 화면에 보이는 값 — 저장이 끝나기 전에는 누른 값을 그대로 보여 준다
+  function shown(day) { return pending[day] || savedOf(rowOf(day)); }
   function chaptersOf(day) {
     var v = shown(day);
     return popcount(v.mask) + v.extra;
   }
-  function weekDays() { return CQ.weekDays(CQ.state.weekStart); }
+  function qtDoneOf(day) {
+    var row = rowOf(day);
+    return Boolean(row && row.qt_done);
+  }
+  function worshipOf(day) { return Boolean(shown(day).worship); }
+  function worshipCountOf(day) {
+    var n = 0;
+    st.rows.forEach(function (r) { if (r.day === day && r.worship_done) n++; });
+    return n;
+  }
+  function weekDays() { return CQ.weekDays(CQ.state.weekStart || CQ.weekStartOf(today())); }
+  function weekChapters() {
+    return weekDays().reduce(function (sum, d) { return sum + chaptersOf(d); }, 0);
+  }
+  function covered(day) {
+    return Boolean(st.range && st.loadedAt && day >= st.range.start && day <= st.range.end);
+  }
+
+  /* ------------------------------------------------------------- 자료 받기 */
+  function rebuildIndex() {
+    var idx = {};
+    st.rows.forEach(function (r) {
+      if (r && r.member_id && r.day) idx[r.member_id + '|' + r.day] = r;
+    });
+    st.index = idx;
+  }
+  function upsertLocal(row) {
+    if (!row || !row.day) return;
+    var hit = false;
+    for (var i = 0; i < st.rows.length; i++) {
+      if (st.rows[i].member_id === row.member_id && st.rows[i].day === row.day) {
+        st.rows[i] = Object.assign({}, st.rows[i], row);
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) st.rows.push(Object.assign({}, row));
+    rebuildIndex();
+  }
+
+  /* 보고 있는 달(+이번 주)의 기록을 받아 둡니다.
+     한 번 받은 기간은 FRESH_MS 동안 다시 묻지 않아 30초 새로고침마다 요청하지 않습니다. */
+  function ensureRange(force) {
+    if (!st.month) st.month = monthOf(today());
+    var rg = rangeFor(st.month);
+    if (!force && st.range && st.range.key === rg.key && !st.error &&
+        Date.now() - st.loadedAt < FRESH_MS) {
+      return Promise.resolve(true);
+    }
+    if (inflight && inflight.key === rg.key) return inflight.promise;
+
+    var promise = CQ.DB.checks(rg.start, rg.end).then(function (rows) {
+      // 받는 사이에 다른 달로 넘어갔으면 그대로 버린다
+      var now = rangeFor(st.month);
+      if (now.key !== rg.key) return false;
+      st.rows = (rows || []).filter(function (r) { return r && r.member_id && r.day; });
+      st.range = rg;
+      st.loadedAt = Date.now();
+      st.error = '';
+      rebuildIndex();
+      paint();
+      return true;
+    }).catch(function (err) {
+      st.error = (err && err.message) ? err.message : '기록을 불러오지 못했어요';
+      paint();
+      return false;
+    }).then(function (ok) {
+      if (inflight && inflight.promise === promise) inflight = null;
+      return ok;
+    });
+
+    inflight = { key: rg.key, promise: promise };
+    return promise;
+  }
 
   /* --------------------------------------------------------------- 그리기 */
   function render(container) {
     st.el = container;
     container.innerHTML =
-      '<div class="card">' +
-        '<div class="card-head">' +
-          '<div style="min-width:0">' +
-            '<div class="kicker" id="rdDate">오늘</div>' +
-            '<h2 class="card-title" id="rdTitle">오늘 읽은 성경</h2>' +
+      '<div class="card mo-card">' +
+        '<div class="mo-head">' +
+          '<div class="mo-month" id="moMonth">-</div>' +
+          '<div class="mo-nav">' +
+            '<button class="mo-nav-btn" id="moPrev" type="button" aria-label="이전 달">‹</button>' +
+            '<button class="mo-nav-btn" id="moNext" type="button" aria-label="다음 달">›</button>' +
           '</div>' +
-          '<button class="btn btn-ghost btn-sm hidden" id="rdToday" type="button">오늘로</button>' +
         '</div>' +
-        '<div class="read-stepper">' +
-          '<button class="read-btn" id="rdMinus" type="button" aria-label="읽은 장수 줄이기">−</button>' +
-          '<div class="read-num" id="rdNum"><span id="rdVal">0</span><small>장</small></div>' +
-          '<button class="read-btn" id="rdPlus" type="button" aria-label="읽은 장수 늘리기">+</button>' +
+        '<div class="mo-legend">' +
+          '<span class="lg"><i class="dot" aria-hidden="true"></i>큐티</span>' +
+          '<span class="lg">🏠 가정예배</span>' +
+          '<span class="lg">숫자 말씀(장)</span>' +
         '</div>' +
-        '<div class="read-note" id="rdNote"></div>' +
-        '<div class="divider"></div>' +
-        '<button class="worship-big" id="rdWorship" type="button" role="switch" aria-checked="false">' +
-          '<span class="worship-ico" aria-hidden="true">🙏</span>' +
-          '<span class="worship-label" id="rdWorshipText">오늘 가정예배</span>' +
-          '<span class="worship-box" aria-hidden="true"></span>' +
-        '</button>' +
-        '<div class="read-note" id="rdWho"></div>' +
+        '<div class="mo-weekdays" aria-hidden="true">' +
+          '<span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>' +
+        '</div>' +
+        '<div class="mo-grid" id="moGrid"></div>' +
+        '<div class="mo-stats" id="moStats"></div>' +
       '</div>' +
-      '<div class="card">' +
-        '<div class="card-head">' +
-          '<div>' +
-            '<div class="kicker plain" id="wkRange">이번 주</div>' +
-            '<h2 class="card-title">내 기록</h2>' +
-          '</div>' +
-          '<span class="chip" id="wkTotal">0장</span>' +
-        '</div>' +
-        '<div class="wk-grid" id="wkGrid"></div>' +
-        '<div class="summary-bar" id="wkSummary"></div>' +
-        '<div class="read-note" id="wkHint">날짜를 누르면 그날 기록을 고칠 수 있어요</div>' +
-      '</div>';
+      '<div class="card mo-today" id="moToday"></div>';
 
-    container.querySelector('#rdMinus').addEventListener('click', function () { bump(-1); });
-    container.querySelector('#rdPlus').addEventListener('click', function () { bump(1); });
-    container.querySelector('#rdWorship').addEventListener('click', toggleWorship);
-    container.querySelector('#rdToday').addEventListener('click', function () { selectDay(today()); });
-    container.querySelector('#wkGrid').addEventListener('click', function (event) {
-      var btn = event.target.closest('[data-day]');
-      if (!btn || btn.disabled) return;
-      selectDay(btn.dataset.day);
+    container.addEventListener('click', function (event) {
+      var nav = event.target.closest('#moPrev, #moNext');
+      if (nav) { shiftMonth(nav.id === 'moNext' ? 1 : -1); return; }
+
+      var cell = event.target.closest('[data-day]');
+      if (cell && !cell.disabled) { pickDay(cell.getAttribute('data-day')); return; }
+
+      var step = event.target.closest('[data-bump]');
+      if (step) { bump(Number(step.getAttribute('data-bump'))); return; }
+
+      if (event.target.closest('#moWorship')) { toggleWorship(); return; }
+      if (event.target.closest('[data-goto-today]')) { goToday(); return; }
     });
 
+    st.month = monthOf(today());
+    st.day = today();
     paint();
+    ensureRange();
   }
 
   function el(sel) { return st.el ? st.el.querySelector(sel) : null; }
 
   function paint() {
     if (!st.el) return;
-    // 주가 바뀌었거나 이번 주 밖 날짜가 남아 있으면 오늘로 돌아온다
-    if (weekDays().indexOf(st.day) < 0) st.day = today();
-    paintRecord();
-    paintWeek();
+    var t = today();
+    var tMon = monthOf(t);
+    if (!st.month) st.month = tMon;
+    // 오늘이 있는 달로 돌아오면 다시 오늘을 골라 둔다
+    if (!st.day && sameMonth(st.month, tMon)) st.day = t;
+    if (st.day && !inMonth(st.day, st.month)) st.day = null;
+
+    var monthEl = el('#moMonth');
+    if (monthEl) monthEl.textContent = st.month.y + '년 ' + (st.month.m + 1) + '월';
+
+    var nextEl = el('#moNext');
+    if (nextEl) {
+      var past = st.month.y < tMon.y || (st.month.y === tMon.y && st.month.m < tMon.m);
+      nextEl.disabled = !past;
+    }
+
+    var grid = el('#moGrid');
+    if (grid) grid.innerHTML = gridHtml();
+    var stats = el('#moStats');
+    if (stats) stats.innerHTML = statsHtml();
+    var card = el('#moToday');
+    if (card) card.innerHTML = checkHtml();
   }
 
-  function paintRecord() {
+  function gridHtml() {
+    var mon = st.month;
+    var first = new Date(mon.y, mon.m, 1).getDay();
+    var last = new Date(mon.y, mon.m + 1, 0).getDate();
+    var t = today();
+    var out = '';
+    var i;
+
+    for (i = 0; i < first; i++) out += '<span class="mo-blank" aria-hidden="true"></span>';
+
+    for (var d = 1; d <= last; d++) {
+      var day = ymd(mon.y, mon.m, d);
+      var dow = new Date(mon.y, mon.m, d).getDay();
+      var n = chaptersOf(day);
+      var qt = qtDoneOf(day);
+      var wh = worshipOf(day);
+      var future = day > t;
+      var cls = 'mo-day';
+      if (dow === 0) cls += ' sun';
+      if (dow === 6) cls += ' sat';
+      if (n > 0 || qt || wh) cls += ' has';
+      if (day === t) cls += ' today';
+      if (day === st.day) cls += ' sel';
+      if (future) cls += ' future';
+
+      var label = CQ.koDate(day) + (qt ? ', 큐티 완료' : '') +
+        (n ? ', 말씀 ' + n + '장' : '') + (wh ? ', 가정예배 드림' : '');
+
+      out += '<button class="' + cls + '" type="button" data-day="' + day + '"' +
+        (future ? ' disabled' : '') +
+        ' aria-pressed="' + (day === st.day ? 'true' : 'false') + '"' +
+        ' aria-label="' + CQ.esc(label) + '">' +
+        '<span class="d-top"><span class="d-num">' + d + '</span>' +
+          (wh ? '<span class="d-wh" aria-hidden="true">🏠</span>' : '') + '</span>' +
+        '<span class="d-dot' + (qt ? ' on' : '') + '" aria-hidden="true"></span>' +
+        '<span class="d-ch">' + (n > 0 ? n : '') + '</span>' +
+      '</button>';
+    }
+    return out;
+  }
+
+  function statsHtml() {
+    var mon = st.month;
+    var tMon = monthOf(today());
+    var same = sameMonth(mon, tMon);
+    var word = same ? '이번 달' : (mon.m + 1) + '월';
+    var last = new Date(mon.y, mon.m + 1, 0).getDate();
+    var qtDays = 0;
+    var chTotal = 0;
+    var whCount = 0;
+
+    for (var d = 1; d <= last; d++) {
+      var day = ymd(mon.y, mon.m, d);
+      if (qtDoneOf(day)) qtDays++;
+      chTotal += chaptersOf(day);
+      if (worshipOf(day)) whCount++;
+    }
+
+    var box = function (label, value) {
+      return '<div class="mo-stat"><span>' + label + '</span><b>' + value + '</b></div>';
+    };
+    return box('이번 주', weekChapters() + '장') +
+      box(word + ' 큐티', qtDays + '일') +
+      box(word + ' 말씀', chTotal + '장') +
+      box(word + ' 가정예배', whCount + '회');
+  }
+
+  function checkHtml() {
+    if (!me()) {
+      return '<div class="mo-today-head"><div class="mo-today-label">말씀 읽기 · 가정예배</div></div>' +
+        '<div class="mo-today-foot">먼저 오른쪽 위에서 내 이름을 골라 주세요</div>';
+    }
+    if (!st.day) {
+      return '<div class="mo-today-head"><div class="mo-today-label">말씀 읽기 · 가정예배</div>' +
+          '<button class="btn btn-sm" data-goto-today type="button">오늘 기록하기</button></div>' +
+        '<div class="mo-today-foot">달력에서 날짜를 누르면 그날 기록을 고칠 수 있어요</div>';
+    }
+
     var day = st.day;
     var isToday = day === today();
     var v = shown(day);
     var total = popcount(v.mask) + v.extra;
-
-    el('#rdDate').textContent = CQ.koDate(day) + (isToday ? ' · 오늘' : '');
-    el('#rdTitle').textContent = isToday ? '오늘 읽은 성경' : '읽은 성경';
-    el('#rdToday').classList.toggle('hidden', isToday);
-
-    el('#rdVal').textContent = String(total);
-    el('#rdNum').classList.toggle('on', total > 0);
-
-    el('#rdMinus').disabled = total === 0;
-    el('#rdPlus').disabled = v.extra >= 150;
-
-    var note = el('#rdNote');
-    if (!me()) note.textContent = '먼저 오른쪽 위에서 내 이름을 골라 주세요';
-    else if (total === 0) note.textContent = '오늘 읽은 만큼 ＋ 를 눌러 주세요';
-    else note.textContent = '성경 ' + total + '장';
-
-    var btn = el('#rdWorship');
-    var on = Boolean(rowOf(day).worship_done);
-    btn.className = 'worship-big' + (on ? ' on' : '');
-    btn.setAttribute('aria-checked', on ? 'true' : 'false');
-    el('#rdWorshipText').textContent = (isToday ? '오늘 ' : '') + '가정예배' + (on ? ' 드렸어요' : '');
-
+    var on = v.worship;
+    var member = CQ.state.memberById(me());
+    var color = CQ.memberColor(member);
     var members = CQ.state.members.length;
-    var done = CQ.state.checks.filter(function (c) { return c.day === day && c.worship_done; }).length;
-    el('#rdWho').textContent = members ? '우리 구역 가정예배 ' + done + '/' + members + '명' : '';
-  }
+    var done = worshipCountOf(day);
+    var md = CQ.slashMd(day);
 
-  function paintWeek() {
-    var days = weekDays();
-    var todayStr = today();
-    var grid = el('#wkGrid');
-    var total = 0;
-    var readDays = 0;
-    var worshipDays = 0;
-    var chapters = 0;
+    var title = isToday
+      ? '오늘 말씀 읽기 · 가정예배'
+      : (CQ.parseYmd(day).getMonth() + 1) + '월 ' + CQ.parseYmd(day).getDate() + '일 (' +
+        WEEK_KO[CQ.parseYmd(day).getDay()] + ') 기록';
 
-    grid.innerHTML = days.map(function (d) {
-      var wd = ['일', '월', '화', '수', '목', '금', '토'][CQ.parseYmd(d).getDay()];
-      var n = chaptersOf(d);
-      var worship = Boolean(rowOf(d).worship_done);
-      var future = d > todayStr;
-      var cls = 'wk-cell';
-      if (d === todayStr) cls += ' today';
-      if (d === st.day) cls += ' sel';
-      if (future) cls += ' future';
-      var label = CQ.koDate(d) + ', ' + (n ? n + '장' : '기록 없음') + (worship ? ', 가정예배 드림' : '');
-      chapters += n;
-      total += n;
-      if (n > 0) readDays++;
-      if (worship) worshipDays++;
-      return '<button class="' + cls + '" type="button" data-day="' + d + '"' +
-        (future ? ' disabled' : '') +
-        ' aria-pressed="' + (d === st.day ? 'true' : 'false') + '" aria-label="' + CQ.esc(label) + '">' +
-        '<span class="wd">' + wd + '</span>' +
-        '<span class="wn">' + CQ.parseYmd(d).getDate() + '</span>' +
-        '<span class="wnum">' + (n ? n + '장' : '–') + '</span>' +
-        '<span class="wmark' + (worship ? ' on' : '') + '" aria-hidden="true"></span>' +
-        '</button>';
-    }).join('');
-
-    el('#wkRange').textContent = '이번 주 · ' + CQ.weekRangeLabel(CQ.state.weekStart);
-    el('#wkTotal').textContent = total + '장';
-    el('#wkTotal').classList.toggle('on', total > 0);
-    el('#wkSummary').innerHTML =
-      '<span>이번 주 <b>' + readDays + '</b>일</span>' +
-      '<span>성경 <b>' + chapters + '</b>장</span>' +
-      '<span>가정예배 <b>' + worshipDays + '</b>일</span>';
-    el('#wkHint').textContent = me()
-      ? '날짜를 누르면 그날 기록을 고칠 수 있어요'
-      : '먼저 오른쪽 위에서 내 이름을 골라 주세요';
+    return '<div class="mo-today-head">' +
+        '<div class="mo-today-label">' + CQ.esc(title) + ' <span class="md">(' + md + ')</span></div>' +
+        (isToday ? '' : '<button class="btn btn-sm" data-goto-today type="button">오늘로</button>') +
+      '</div>' +
+      '<div class="mo-who-row">' +
+        '<span class="mo-who"><i style="background:' + color + '" aria-hidden="true"></i>' +
+          CQ.esc(member ? member.name : '') + '</span>' +
+        '<span class="mo-week-total">이번 주 총 <b>' + weekChapters() + '장</b></span>' +
+      '</div>' +
+      '<div class="mo-step-row">' +
+        '<div class="mo-step">' +
+          '<button class="mo-step-btn" type="button" data-bump="-1" aria-label="읽은 장수 줄이기"' +
+            (total === 0 ? ' disabled' : '') + '>−</button>' +
+          '<span class="mo-step-val' + (total > 0 ? ' on' : '') + '">' + total + '<small>장</small></span>' +
+          '<button class="mo-step-btn" type="button" data-bump="1" aria-label="읽은 장수 늘리기"' +
+            (v.extra >= MAX_EXTRA ? ' disabled' : '') + '>+</button>' +
+        '</div>' +
+        '<button class="mo-worship" type="button" id="moWorship" role="switch" aria-checked="' +
+          (on ? 'true' : 'false') + '">🏠 가정예배' + (on ? ' ✓' : '') + '</button>' +
+      '</div>' +
+      '<div class="mo-today-foot">' +
+        (members ? '우리 구역 가정예배 <b>' + done + '/' + members + '</b>명' : '') +
+      '</div>';
   }
 
   /* --------------------------------------------------------------- 동작 */
-  function selectDay(day) {
+  function shiftMonth(delta) {
+    var tMon = monthOf(today());
+    var next = shiftMonths(st.month, delta);
+    if (next.y > tMon.y || (next.y === tMon.y && next.m > tMon.m)) return;   // 앞으로는 가지 않는다
+    st.month = next;
+    st.day = sameMonth(next, tMon) ? today() : null;
+    paint();
+    ensureRange();
+  }
+
+  function goToday() {
+    st.month = monthOf(today());
+    st.day = today();
+    paint();
+    ensureRange();
+  }
+
+  function pickDay(day) {
     if (day === st.day) return;
     st.day = day;
     paint();
-    var card = st.el.querySelector('.card');
-    if (card) {
-      var box = card.getBoundingClientRect();
-      if (box.top < 0) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var card = el('#moToday');
+    if (!card) return;
+    var box = card.getBoundingClientRect();
+    if (box.bottom > window.innerHeight - 8) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }
 
-  function bump(delta) {
+  async function bump(delta) {
     if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
     var day = st.day;
+    if (!day) return;
+
+    if (!covered(day)) {
+      await ensureRange(true);
+      if (!covered(day)) { CQ.toast('그날 기록을 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요'); return; }
+    }
+
     var v = shown(day);
     var next;
     if (delta > 0) {
-      if (v.extra >= 150) { CQ.toast('한 날 150장까지만 셀 수 있어요'); return; }
-      next = { mask: v.mask, extra: v.extra + 1, sunday: v.sunday };
+      if (v.extra >= MAX_EXTRA) { CQ.toast('한 날 ' + MAX_EXTRA + '장까지만 셀 수 있어요'); return; }
+      next = { mask: v.mask, extra: v.extra + 1, sunday: v.sunday, worship: v.worship };
     } else if (v.extra > 0) {
-      next = { mask: v.mask, extra: v.extra - 1, sunday: v.sunday };
+      next = { mask: v.mask, extra: v.extra - 1, sunday: v.sunday, worship: v.worship };
     } else if (v.mask) {
       // 가정예배로 읽은 5장 — 높은 장부터 하나씩 끈다
-      next = { mask: clearHighest(v.mask), extra: 0, sunday: v.sunday };
+      next = { mask: clearHighest(v.mask), extra: 0, sunday: v.sunday, worship: v.worship };
     } else {
       return;
     }
+
     if (next.extra !== v.extra && CQ.DB.supportsExtra && !CQ.DB.supportsExtra()) {
       if (!st.warned) {
         st.warned = true;
@@ -250,9 +455,29 @@
       }
       return;
     }
+
     pending[day] = next;
     if (queue.indexOf(day) < 0) queue.push(day);
     paint();
+    flush();
+  }
+
+  async function toggleWorship() {
+    if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    var day = st.day;
+    if (!day) return;
+
+    if (!covered(day)) {
+      await ensureRange(true);
+      if (!covered(day)) { CQ.toast('그날 기록을 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요'); return; }
+    }
+
+    var v = shown(day);
+    var on = !v.worship;
+    pending[day] = { mask: v.mask, extra: v.extra, sunday: v.sunday, worship: on };
+    if (queue.indexOf(day) < 0) queue.push(day);
+    paint();
+    CQ.toast(on ? '가정예배 체크 ✓' : '가정예배 체크를 풀었어요');
     flush();
   }
 
@@ -267,9 +492,8 @@
         var want = pending[day];
         if (!want) { queue.shift(); continue; }
 
-        var row = rowOf(day);
-        var saved = savedOf(row);
-        if (sameValue(saved, want)) {
+        var row = rowOf(day) || blank(day);
+        if (sameValue(savedOf(row), want)) {
           delete pending[day];
           queue.shift();
           paint();
@@ -277,9 +501,14 @@
         }
 
         try {
-          await CQ.DB.saveCheck(Object.assign(row, {
-            read_mask: want.mask, extra_chapters: want.extra, sunday_mask: want.sunday
-          }));
+          var body = Object.assign({}, row, {
+            read_mask: want.mask,
+            extra_chapters: want.extra,
+            sunday_mask: want.sunday,
+            worship_done: want.worship
+          });
+          await CQ.DB.saveCheck(body);
+          upsertLocal(body);
           await CQ.refresh();
         } catch (err) {
           delete pending[day];
@@ -306,28 +535,15 @@
     }
   }
 
-  async function toggleWorship() {
-    if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
-    var day = st.day;
-    var row = rowOf(day);
-    var v = shown(day);                 // 아직 저장 안 된 장수·주일 체크도 함께 지킨다
-    var on = !row.worship_done;
-    try {
-      await CQ.DB.saveCheck(Object.assign(row, {
-        read_mask: v.mask, extra_chapters: v.extra, sunday_mask: v.sunday, worship_done: on
-      }));
-      await CQ.refresh();
-      CQ.toast(on ? '가정예배 체크 ✓' : '가정예배 체크를 풀었어요');
-    } catch (err) {
-      CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
-    }
-  }
-
   CQ.panes = CQ.panes || {};
   CQ.panes.bible = {
     render: render,
-    onShow() { paint(); },
-    refresh() { paint(); },
-    reset: function () { st.day = today(); }
+    onShow() { paint(); ensureRange(); },
+    refresh() { paint(); ensureRange(); },
+    reset: function () {
+      st.month = monthOf(today());
+      st.day = today();
+      ensureRange(true);
+    }
   };
 })(window.CQ);
