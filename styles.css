@@ -916,6 +916,13 @@ h3.title-sm {
 }
 .mo-day.sel .d-ch { color: var(--accent); }
 
+/* PC처럼 넓은 화면에서는 칸이 옆으로만 늘어나 납작해 보이지 않게 조금 높인다 */
+@media (min-width: 620px) {
+  .mo-blank, .mo-day { min-height: 52px; }
+  .mo-day .d-num { font-size: 13.5px; }
+  .mo-day .d-ch { font-size: 11px; }
+}
+
 .mo-error {
   margin-top: 6px;
   text-align: center;
