@@ -44,6 +44,11 @@ create unique index if not exists members_name_uniq on public.members (btrim(nam
 alter table public.members
   add column if not exists color text;
 
+-- 구역원 순서 — '내 이름 고르기' 창의 ↕ 순서 바꾸기에서 정한 값(작을수록 위).
+-- 비어 있으면(NULL) 만든 순서(created_at)를 따르므로, 앱은 이 칸이 없어도 그대로 돈다 (2026-12-16)
+alter table public.members
+  add column if not exists sort_order integer;
+
 -- ---------------------------------------------------------- 날짜별 체크
 create table if not exists public.daily_checks (
   member_id     uuid not null references public.members(id) on delete cascade,

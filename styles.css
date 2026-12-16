@@ -1679,6 +1679,45 @@ body.sheet-open { overflow: hidden; }
 }
 .member-row.on { background: var(--accent-soft); border-color: var(--accent-soft); font-weight: 700; color: var(--accent); }
 .member-row .tick { margin-left: auto; color: var(--accent); font-size: 13px; }
+
+/* ---------- 구역원 순서 바꾸기 (내 이름 시트) ---------- */
+.order-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 4px; }
+.order-title { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; }
+.order-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.order-toggle.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.order-toggle:active { transform: scale(0.96); }
+.order-hint { margin: 6px 2px 8px; }
+.member-row.edit { background: var(--surface-2); border-color: transparent; }
+.member-row.edit .member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-group { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.mv {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+}
+.mv:active { transform: scale(0.92); }
+.mv:disabled { opacity: 0.3; }
 .add-row { display: flex; gap: 8px; margin-top: 12px; }
 .add-row input {
   flex: 1;

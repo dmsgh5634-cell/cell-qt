@@ -22,8 +22,9 @@
   function me() { return CQ.state.me; }
 
   /* ------------------------------------------------------------ 현황 집계 */
+  // 표의 줄 순서는 '내 이름 고르기 → 순서 바꾸기'로 정한 구역원 순서(CQ.state.members)를
+  // 그대로 따릅니다 — 장수 순으로 다시 줄 세우지 않습니다.
   function weekRows() {
-    var days = CQ.weekDays(CQ.state.weekStart);
     var today = CQ.today();
     return members().map(function (m) {
       var rows = CQ.state.checks.filter(function (c) { return c.member_id === m.id; });
@@ -46,10 +47,6 @@
         todayDone: Boolean(todayRow && todayRow.qt_done),
         isMe: m.id === me()
       };
-    }).sort(function (a, b) {
-      if (b.chapters !== a.chapters) return b.chapters - a.chapters;
-      if (b.qtDays !== a.qtDays) return b.qtDays - a.qtDays;
-      return String(a.member.name).localeCompare(String(b.member.name), 'ko');
     });
   }
 

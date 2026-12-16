@@ -47,6 +47,7 @@
   var answeredOk = true;                    // false가 되면 answered_at 없이 읽는다
   var photosOk = true;                      // false가 되면 photos 없이 저장한다
   var colorOk = true;                       // false가 되면 members.color 없이 읽고 쓴다
+  var sortOk = true;                        // false가 되면 members.sort_order 없이 읽고 쓴다
 
   function isMissingColumn(err, column) {
     if (!err) return false;
@@ -80,6 +81,14 @@
     var err = new Error('색깔을 저장하지 못했어요 — schema.sql을 한 번 실행해 주세요');
     err.friendly = true;
     err.detail = 'members 표에 color 칸(그리고 members_update 정책·update 권한)이 아직 없습니다. schema.sql을 SQL Editor에서 실행하면 생깁니다.';
+    return err;
+  }
+
+  // 구역원 순서(members.sort_order) 칸이 아직 없을 때 — 같은 방식으로 알려 줍니다.
+  function sortSetupError() {
+    var err = new Error('순서를 저장하지 못했어요 — schema.sql을 한 번 실행해 주세요');
+    err.friendly = true;
+    err.detail = 'members 표에 sort_order 칸(또는 update 권한)이 아직 없습니다. SQL Editor에서 alter table public.members add column if not exists sort_order integer; 를 실행하면 생깁니다.';
     return err;
   }
 
@@ -172,19 +181,30 @@
   }
 
   var remote = {
+    /* 구역원 목록 — sort_order(사용자가 정한 순서) → created_at(만든 순서) 차례.
+       sort_order·color 는 나중에 더한 칸이라, 아직 alter table 전이면(42703)
+       그 칸만 빼고 다시 받습니다 (앱은 멈추지 않습니다). */
     members: async function () {
-      // color 칸은 나중에 더한 칸 — 아직 alter table 전이면 그 칸만 빼고 다시 받습니다.
       var rows = null;
-      try {
-        rows = await rq('/members?select=' + (colorOk ? 'id,name,color,created_at' : 'id,name,created_at') +
-          '&order=created_at.asc');
-      } catch (err) {
-        if (!colorOk || !isMissingColumn(err, 'color')) throw err;
-        colorOk = false;
-        rows = await rq('/members?select=id,name,created_at&order=created_at.asc');
+      for (var attempt = 0; attempt < 3; attempt++) {
+        var cols = ['id', 'name'];
+        if (colorOk) cols.push('color');
+        if (sortOk) cols.push('sort_order');
+        cols.push('created_at');
+        try {
+          rows = await rq('/members?select=' + cols.join(',') +
+            '&order=' + (sortOk ? 'sort_order.asc.nullslast,created_at.asc' : 'created_at.asc'));
+          break;
+        } catch (err) {
+          if (sortOk && isMissingColumn(err, 'sort_order')) { sortOk = false; continue; }
+          if (colorOk && isMissingColumn(err, 'color')) { colorOk = false; continue; }
+          throw err;
+        }
       }
       return (rows || []).map(function (r) {
         r.color = r.color && CQ.isAvatarColor(r.color) ? String(r.color).toLowerCase() : null;
+        r.sort_order = (r.sort_order === null || r.sort_order === undefined || r.sort_order === '')
+          ? null : Number(r.sort_order);
         return r;
       });
     },
@@ -219,6 +239,32 @@
         throw err;
       }
       colorOk = true;
+      return true;
+    },
+    /* 구역원 순서 저장 — 받은 id 순서대로 sort_order 0,1,2… 를 넣습니다.
+       PostgREST는 줄마다 다른 값을 한 번에 넣을 수 없어 순서대로 PATCH 합니다
+       (구역원 10명이면 요청 10번, 한 번 옮길 때만 나갑니다). */
+    updateMemberOrders: async function (orderedIds) {
+      if (!sortOk) throw sortSetupError();
+      var ids = (orderedIds || []).slice();
+      try {
+        for (var i = 0; i < ids.length; i++) {
+          await rq('/members?id=eq.' + encodeURIComponent(ids[i]), {
+            method: 'PATCH',
+            body: { sort_order: i },
+            headers: { Prefer: 'return=minimal' }
+          });
+        }
+      } catch (err) {
+        if (isMissingColumn(err, 'sort_order')) { sortOk = false; throw sortSetupError(); }
+        if (err && (err.status === 401 || err.status === 403 || err.code === '42501')) {
+          var denied = new Error('순서를 저장할 권한이 없어요 — schema.sql을 한 번 더 실행해 주세요');
+          denied.friendly = true;
+          throw denied;
+        }
+        throw err;
+      }
+      sortOk = true;
       return true;
     },
     /* 날짜 범위로 daily_checks 를 받습니다.
@@ -406,8 +452,19 @@
   function readList(key) { return CQ.storeGet(key, []); }
 
   var demo = {
+    /* 저장된 순서(sort_order) → 만든 순서(created_at) 차례.
+       sort_order 가 비어 있는 구역원은 맨 끝으로 보냅니다(서버의 nullslast 와 같습니다). */
     members: async function () {
-      return readList(K.members);
+      var list = readList(K.members);
+      return list.map(function (m, i) { return { m: m, i: i }; }).sort(function (a, b) {
+        var sa = (a.m.sort_order === null || a.m.sort_order === undefined || a.m.sort_order === '') ? Infinity : Number(a.m.sort_order);
+        var sb = (b.m.sort_order === null || b.m.sort_order === undefined || b.m.sort_order === '') ? Infinity : Number(b.m.sort_order);
+        if (sa !== sb) return sa - sb;
+        var ca = String(a.m.created_at || '');
+        var cb = String(b.m.created_at || '');
+        if (ca !== cb) return ca < cb ? -1 : 1;
+        return a.i - b.i;                 // 같은 시각이면 넣어 둔 차례 그대로
+      }).map(function (x) { return x.m; });
     },
     addMember: async function (name) {
       var list = readList(K.members);
@@ -431,6 +488,17 @@
       }
       if (!hit) fail('구역원을 찾지 못했어요 — 새로고침한 뒤 다시 해 주세요');
       hit.color = value;
+      if (!CQ.storeSet(K.members, list)) fail('이 브라우저에 저장하지 못했어요 — 저장 공간이 가득 찼는지 확인해 주세요');
+      return true;
+    },
+    // 데모 저장소의 구역원 줄에 sort_order(0,1,2…)를 받은 순서대로 넣습니다
+    updateMemberOrders: async function (orderedIds) {
+      var list = readList(K.members);
+      var order = {};
+      (orderedIds || []).forEach(function (id, i) { order[id] = i; });
+      list.forEach(function (m) {
+        if (Object.prototype.hasOwnProperty.call(order, m.id)) m.sort_order = order[m.id];
+      });
       if (!CQ.storeSet(K.members, list)) fail('이 브라우저에 저장하지 못했어요 — 저장 공간이 가득 찼는지 확인해 주세요');
       return true;
     },
@@ -613,6 +681,7 @@
     addMember: function (name) { return impl.addMember(name); },
     removeMember: function (id) { return impl.removeMember(id); },
     updateMemberColor: function (id, color) { return impl.updateMemberColor(id, color); },
+    updateMemberOrders: function (orderedIds) { return impl.updateMemberOrders(orderedIds); },
     checks: function (weekStart, weekEnd) { return impl.checks(weekStart, weekEnd); },
     saveCheck: function (row) { return impl.saveCheck(row); },
     prayers: function (limit, kind) { return impl.prayers(limit, kind); },
@@ -636,6 +705,8 @@
     supportsPhotos: function () { return photosOk; },
     // members.color 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsColor: function () { return colorOk; },
+    // members.sort_order 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsSort: function () { return sortOk; },
 
     onChange: function (cb) { listeners.push(cb); },
 

@@ -69,16 +69,9 @@
         CQ.DB.meeting(week)
       ]);
       var rawMembers = out[0] || [];
-      var palette = CQ.AVATAR_COLORS || [];
-      // 같은 프로필 색깔(부부 등)끼리 나란히 보이도록 정렬하고, 같은 색 안에서는 등록 순서를 유지합니다.
-      CQ.state.members = rawMembers.map(function (m, idx) {
-        return { m: m, idx: idx, ci: palette.indexOf(CQ.memberColor(m)) };
-      }).sort(function (a, b) {
-        var ca = a.ci >= 0 ? a.ci : 999;
-        var cb = b.ci >= 0 ? b.ci : 999;
-        if (ca !== cb) return ca - cb;
-        return a.idx - b.idx;
-      }).map(function (x) { return x.m; });
+      // 순서는 DB가 준 그대로 씁니다 — 사용자가 '내 이름 고르기 → 순서 바꾸기'로 옮긴
+      // sort_order 차례(아직 없으면 만든 순서)이고, 이 순서가 내 이름·나눔·출석 표에 함께 쓰입니다.
+      CQ.state.members = rawMembers.slice();
       CQ.state.checks = out[1] || [];
       CQ.state.meditations = out[2] || [];
       CQ.state.prayers = out[3] || [];
@@ -200,8 +193,20 @@
     });
   }
 
+  /* 구역원 순서를 바꾼 직후 — 순서대로 그리는 나눔 현황표·출석 표를 서버를 다시 부르지 않고 바로 다시 그립니다. */
+  var ORDER_PANES = ['community', 'attendance'];
+  function repaintOrder() {
+    ORDER_PANES.forEach(function (id) {
+      var pane = CQ.panes[id];
+      if (pane && app.rendered[id] && typeof pane.refresh === 'function') {
+        try { pane.refresh(); } catch (err) { /* 다음 새로고침에서 맞춰집니다 */ }
+      }
+    });
+  }
+
   /* ------------------------------------------------------- 내 이름 시트 */
   CQ.openMemberSheet = function () {
+    var flushRef = null;          // 시트를 닫을 때 남은 순서 저장을 바로 보내는 함수
     var body = CQ.openSheet({
       title: '내 이름 고르기',
       html:
@@ -214,6 +219,11 @@
           '<div class="swatch-row" id="msColors" role="group" aria-label="내 프로필 색깔"></div>' +
           '<p class="tiny faint color-hint" id="msColorHint"></p>' +
         '</div>' +
+        '<div class="order-head">' +
+          '<span class="order-title">구역원 순서</span>' +
+          '<button class="order-toggle" id="msOrderToggle" type="button" aria-pressed="false">↕ 순서 바꾸기</button>' +
+        '</div>' +
+        '<p class="tiny faint order-hint hidden" id="msOrderHint">↑ ↓ 로 옮기면 바로 저장되고, 나눔·출석 표도 같은 순서로 보여요.</p>' +
         '<div class="member-list" id="msList"></div>' +
         '<div class="add-row">' +
           '<input id="msNew" maxlength="12" placeholder="새 구역원 이름" autocomplete="off">' +
@@ -224,25 +234,140 @@
         var list = root.querySelector('#msList');
         var colorHost = root.querySelector('#msColors');
         var colorHint = root.querySelector('#msColorHint');
+        var toggle = root.querySelector('#msOrderToggle');
+        var orderHint = root.querySelector('#msOrderHint');
         var savingColor = false;
+
+        /* 순서 바꾸기 상태 — 켜면 이름 대신 ↑ ↓ 버튼이 나오고, 옮길 때마다 저장합니다. */
+        var editing = false;
+        var savedIds = CQ.state.members.map(function (m) { return m.id; });   // DB에 들어간(또는 들어간 것으로 아는) 순서
+        var saveTimer = null;
+        var saving = false;
+        var dirty = false;
 
         function me() { return CQ.state.memberById(CQ.state.me); }
 
+        function currentIds() {
+          return CQ.state.members.map(function (m) { return m.id; });
+        }
+
+        function renumber() {
+          CQ.state.members.forEach(function (m, i) { m.sort_order = i; });
+        }
+
         function draw() {
+          if (editing) {
+            // 순서 바꾸기 중 — 줄 전체는 누를 수 없고 오른쪽 ↑ ↓ 만 동작합니다.
+            // (button 안에 button을 넣을 수 없어 이때만 div 로 그립니다)
+            list.innerHTML = CQ.state.members.map(function (m, i) {
+              var first = i === 0;
+              var last = i === CQ.state.members.length - 1;
+              return '<div class="member-row edit" data-m="' + CQ.esc(m.id) + '">' +
+                CQ.avatarHtml(m) +
+                '<span class="member-name">' + CQ.esc(m.name) + '</span>' +
+                '<span class="mv-group">' +
+                  '<button class="mv" type="button" data-mv="up" data-m="' + CQ.esc(m.id) + '"' +
+                    (first ? ' disabled' : '') +
+                    ' aria-label="' + CQ.esc(m.name) + ' 위로">↑</button>' +
+                  '<button class="mv" type="button" data-mv="down" data-m="' + CQ.esc(m.id) + '"' +
+                    (last ? ' disabled' : '') +
+                    ' aria-label="' + CQ.esc(m.name) + ' 아래로">↓</button>' +
+                '</span>' +
+              '</div>';
+            }).join('') || '<p class="tiny faint">아직 구역원이 없어요. 아래에서 추가해 주세요.</p>';
+            return;
+          }
+
           list.innerHTML = CQ.state.members.map(function (m) {
             var on = m.id === CQ.state.me;
             return '<button class="member-row' + (on ? ' on' : '') + '" type="button" data-m="' + CQ.esc(m.id) + '">' +
               CQ.avatarHtml(m) + '<span>' + CQ.esc(m.name) + '</span>' +
               (on ? '<span class="tick">✓</span>' : '') + '</button>';
           }).join('') || '<p class="tiny faint">아직 구역원이 없어요. 아래에서 추가해 주세요.</p>';
-
-          list.querySelectorAll('[data-m]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-              selectMember(btn.dataset.m);
-              CQ.closeSheet();
-            });
-          });
         }
+
+        /* 한 칸 위/아래로 — 화면과 CQ.state 를 먼저 바꾸고 저장은 잠깐 모아서 보냅니다. */
+        function moveMember(id, dir) {
+          var arr = CQ.state.members;
+          var from = -1;
+          for (var i = 0; i < arr.length; i++) {
+            if (arr[i].id === id) { from = i; break; }
+          }
+          if (from < 0) return;
+          var to = from + (dir === 'up' ? -1 : 1);
+          if (to < 0 || to >= arr.length) return;
+          var moved = arr.splice(from, 1)[0];
+          arr.splice(to, 0, moved);
+          renumber();
+          draw();
+          repaintOrder();          // 나눔 현황표·출석 표도 바로 같은 순서로
+          dirty = true;
+          clearTimeout(saveTimer);
+          saveTimer = setTimeout(saveOrder, 300);
+        }
+
+        async function saveOrder() {
+          saveTimer = null;
+          if (saving) { dirty = true; return; }   // 저장 중이면 끝난 뒤 한 번 더
+          saving = true;
+          dirty = false;
+          var ids = currentIds();
+          try {
+            await CQ.DB.updateMemberOrders(ids);
+            savedIds = ids.slice();
+          } catch (err) {
+            dirty = false;
+            restoreOrder();        // DB에 들어가 있던 순서로 되돌리고 이유를 알립니다
+            CQ.toast(err && err.message ? err.message : '순서를 저장하지 못했어요');
+          } finally {
+            saving = false;
+            if (dirty) { dirty = false; clearTimeout(saveTimer); saveTimer = setTimeout(saveOrder, 120); }
+          }
+        }
+
+        function restoreOrder() {
+          var byId = {};
+          CQ.state.members.forEach(function (m) { byId[m.id] = m; });
+          var next = savedIds.map(function (id) { return byId[id]; }).filter(Boolean);
+          if (next.length === CQ.state.members.length) CQ.state.members = next;
+          renumber();
+          draw();
+          repaintOrder();
+        }
+
+        /* 시트를 닫을 때 저장이 남아 있으면 바로 보냅니다. */
+        function flushOrder() {
+          if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+            saveOrder();
+          }
+        }
+        flushRef = flushOrder;
+
+        toggle.addEventListener('click', function () {
+          editing = !editing;
+          toggle.classList.toggle('on', editing);
+          toggle.setAttribute('aria-pressed', editing ? 'true' : 'false');
+          toggle.textContent = editing ? '✓ 순서 바꾸기' : '↕ 순서 바꾸기';
+          if (orderHint) orderHint.classList.toggle('hidden', !editing);
+          if (editing && !saving && !saveTimer) savedIds = currentIds();
+          draw();
+        });
+
+        list.addEventListener('click', function (event) {
+          var mv = event.target.closest('[data-mv]');
+          if (mv) {
+            if (mv.disabled) return;
+            moveMember(mv.dataset.m, mv.dataset.mv);
+            return;
+          }
+          var row = event.target.closest('[data-m]');
+          if (!row) return;
+          if (editing) return;          // 순서 바꾸기 중에는 이름을 눌러도 선택하지 않습니다
+          selectMember(row.dataset.m);
+          CQ.closeSheet();
+        });
 
         /* 색깔 10개 — 지금 내 색에 체크 표시 */
         function drawColors() {
@@ -333,6 +458,9 @@
           if (event.key === 'Enter') { event.preventDefault(); addMember(); }
         });
         drawAll();
+      },
+      onClose: function () {
+        if (typeof flushRef === 'function') flushRef();   // 옮긴 직후 닫아도 순서는 남깁니다
       }
     });
     if (body) {
