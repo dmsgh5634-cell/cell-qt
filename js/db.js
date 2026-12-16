@@ -48,6 +48,10 @@
   var photosOk = true;                      // false가 되면 photos 없이 저장한다
   var colorOk = true;                       // false가 되면 members.color 없이 읽고 쓴다
   var sortOk = true;                        // false가 되면 members.sort_order 없이 읽고 쓴다
+  var yearPrayerOk = true;                  // false가 되면 members.year_prayer 없이 읽고 쓴다
+
+  // 한 해 기도제목 길이 제한 — 화면(input maxlength)과 저장이 같은 값을 씁니다.
+  var YEAR_PRAYER_MAX = 80;
 
   function isMissingColumn(err, column) {
     if (!err) return false;
@@ -89,6 +93,14 @@
     var err = new Error('순서를 저장하지 못했어요 — schema.sql을 한 번 실행해 주세요');
     err.friendly = true;
     err.detail = 'members 표에 sort_order 칸(또는 update 권한)이 아직 없습니다. SQL Editor에서 alter table public.members add column if not exists sort_order integer; 를 실행하면 생깁니다.';
+    return err;
+  }
+
+  // 한 해 기도제목(members.year_prayer) 칸이 아직 없을 때 — 같은 방식으로 알려 줍니다.
+  function yearPrayerSetupError() {
+    var err = new Error('한 해 기도제목을 저장하지 못했어요 — schema.sql을 한 번 실행해 주세요');
+    err.friendly = true;
+    err.detail = 'members 표에 year_prayer 칸(또는 update 권한)이 아직 없습니다. SQL Editor에서 alter table public.members add column if not exists year_prayer text; 를 실행하면 생깁니다.';
     return err;
   }
 
@@ -186,10 +198,12 @@
        그 칸만 빼고 다시 받습니다 (앱은 멈추지 않습니다). */
     members: async function () {
       var rows = null;
-      for (var attempt = 0; attempt < 3; attempt++) {
+      // 칸이 한꺼번에 둘 이상 없을 수 있어(color·sort_order·year_prayer) 넉넉히 돌립니다
+      for (var attempt = 0; attempt < 5; attempt++) {
         var cols = ['id', 'name'];
         if (colorOk) cols.push('color');
         if (sortOk) cols.push('sort_order');
+        if (yearPrayerOk) cols.push('year_prayer');
         cols.push('created_at');
         try {
           rows = await rq('/members?select=' + cols.join(',') +
@@ -198,6 +212,7 @@
         } catch (err) {
           if (sortOk && isMissingColumn(err, 'sort_order')) { sortOk = false; continue; }
           if (colorOk && isMissingColumn(err, 'color')) { colorOk = false; continue; }
+          if (yearPrayerOk && isMissingColumn(err, 'year_prayer')) { yearPrayerOk = false; continue; }
           throw err;
         }
       }
@@ -205,6 +220,8 @@
         r.color = r.color && CQ.isAvatarColor(r.color) ? String(r.color).toLowerCase() : null;
         r.sort_order = (r.sort_order === null || r.sort_order === undefined || r.sort_order === '')
           ? null : Number(r.sort_order);
+        // 칸이 아직 없으면 화면이 '아직 없어요'를 그릴 수 있게 빈 문자열로 맞춰 둡니다
+        r.year_prayer = typeof r.year_prayer === 'string' ? r.year_prayer : '';
         return r;
       });
     },
@@ -266,6 +283,29 @@
       }
       sortOk = true;
       return true;
+    },
+    /* 한 해 기도제목 — members 한 줄의 year_prayer 칸만 바꿉니다.
+       빈 값이면 null 로 지우고, 저장한 값을 그대로 돌려줍니다(화면이 그 값을 씁니다). */
+    updateMemberYearPrayer: async function (id, text) {
+      if (!yearPrayerOk) throw yearPrayerSetupError();
+      var value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, YEAR_PRAYER_MAX);
+      try {
+        await rq('/members?id=eq.' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: { year_prayer: value || null },
+          headers: { Prefer: 'return=minimal' }
+        });
+      } catch (err) {
+        if (isMissingColumn(err, 'year_prayer')) { yearPrayerOk = false; throw yearPrayerSetupError(); }
+        if (err && (err.status === 401 || err.status === 403 || err.code === '42501')) {
+          var denied = new Error('한 해 기도제목을 저장할 권한이 없어요 — schema.sql을 한 번 더 실행해 주세요');
+          denied.friendly = true;
+          throw denied;
+        }
+        throw err;
+      }
+      yearPrayerOk = true;
+      return value;
     },
     /* 날짜 범위로 daily_checks 를 받습니다.
        나눔·출석 탭은 이번 주(일~토)만, 성경 탭 달력은 보는 달 한 달치를
@@ -464,7 +504,11 @@
         var cb = String(b.m.created_at || '');
         if (ca !== cb) return ca < cb ? -1 : 1;
         return a.i - b.i;                 // 같은 시각이면 넣어 둔 차례 그대로
-      }).map(function (x) { return x.m; });
+      }).map(function (x) {
+        // 칸이 아직 없는 예전 저장값도 화면이 그대로 그릴 수 있게 빈 문자열로 맞춥니다
+        x.m.year_prayer = typeof x.m.year_prayer === 'string' ? x.m.year_prayer : '';
+        return x.m;
+      });
     },
     addMember: async function (name) {
       var list = readList(K.members);
@@ -490,6 +534,19 @@
       hit.color = value;
       if (!CQ.storeSet(K.members, list)) fail('이 브라우저에 저장하지 못했어요 — 저장 공간이 가득 찼는지 확인해 주세요');
       return true;
+    },
+    // 한 해 기도제목 — 데모 저장소의 그 구역원 줄에 year_prayer 를 넣습니다(빈 값이면 지움)
+    updateMemberYearPrayer: async function (id, text) {
+      var value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, YEAR_PRAYER_MAX);
+      var list = readList(K.members);
+      var hit = null;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) { hit = list[i]; break; }
+      }
+      if (!hit) fail('구역원을 찾지 못했어요 — 새로고침한 뒤 다시 해 주세요');
+      hit.year_prayer = value;
+      if (!CQ.storeSet(K.members, list)) fail('이 브라우저에 저장하지 못했어요 — 저장 공간이 가득 찼는지 확인해 주세요');
+      return value;
     },
     // 데모 저장소의 구역원 줄에 sort_order(0,1,2…)를 받은 순서대로 넣습니다
     updateMemberOrders: async function (orderedIds) {
@@ -682,6 +739,9 @@
     removeMember: function (id) { return impl.removeMember(id); },
     updateMemberColor: function (id, color) { return impl.updateMemberColor(id, color); },
     updateMemberOrders: function (orderedIds) { return impl.updateMemberOrders(orderedIds); },
+    updateMemberYearPrayer: function (id, text) { return impl.updateMemberYearPrayer(id, text); },
+    // 한 해 기도제목 길이 — 화면 input maxlength 와 같은 값
+    YEAR_PRAYER_MAX: YEAR_PRAYER_MAX,
     checks: function (weekStart, weekEnd) { return impl.checks(weekStart, weekEnd); },
     saveCheck: function (row) { return impl.saveCheck(row); },
     prayers: function (limit, kind) { return impl.prayers(limit, kind); },
@@ -707,6 +767,8 @@
     supportsColor: function () { return colorOk; },
     // members.sort_order 칸을 서버가 받아 주는지 (alter table 전이면 false)
     supportsSort: function () { return sortOk; },
+    // members.year_prayer 칸을 서버가 받아 주는지 (alter table 전이면 false)
+    supportsYearPrayer: function () { return yearPrayerOk; },
 
     onChange: function (cb) { listeners.push(cb); },
 

@@ -49,6 +49,10 @@ alter table public.members
 alter table public.members
   add column if not exists sort_order integer;
 
+-- 한 해 기도제목 — 구역원마다 한 줄(최대 80자). '모임' 탭 맨 위 카드가 이 칸을 씁니다 (2026-12-16)
+alter table public.members
+  add column if not exists year_prayer text;
+
 -- ---------------------------------------------------------- 날짜별 체크
 create table if not exists public.daily_checks (
   member_id     uuid not null references public.members(id) on delete cascade,

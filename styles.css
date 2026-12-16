@@ -1376,6 +1376,92 @@ h3.title-sm {
   background: var(--accent-soft); border-radius: 6px; padding: 1px 6px; flex: none; margin-top: 4px;
 }
 
+/* ---------- 한 해 기도제목 (모임 탭 맨 위) ---------- */
+.yp-card .card-head { margin-bottom: 8px; gap: 8px; align-items: flex-start; }
+.yp-card .card-head > span { flex: none; white-space: nowrap; padding-top: 2px; }
+.yp-list { display: flex; flex-direction: column; gap: 1px; }
+.yp-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  padding: 5px 6px;
+  text-align: left;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  min-height: 31px;
+}
+.yp-row .avatar { margin-top: 1px; }
+.yp-row:active { background: var(--surface-2); }
+.yp-row.me { background: var(--accent-soft); }
+.yp-name {
+  flex: none;
+  max-width: 4.6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+}
+.yp-row.me .yp-name { color: var(--accent); }
+.yp-me {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-top: 2px;
+}
+.yp-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  /* 한 줄로 적은 글은 그대로, 길면 두 줄까지 보여 주고 넘치면 … */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.yp-text.none { color: var(--ink-faint); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yp-tag {
+  flex: none;
+  align-self: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-faint);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 7px;
+  line-height: 1.2;
+}
+.yp-row.me .yp-tag { color: var(--accent); border-color: transparent; background: var(--surface); }
+
+/* 고치는 줄 — 그 자리에서 한 줄 입력 + 저장·취소 */
+.yp-row.editing {
+  display: block;
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 9px 10px;
+  min-height: 0;
+}
+.yp-row.editing:active { background: var(--surface-2); }
+.yp-edit-top { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.yp-input { font-size: 14px; padding: 8px 11px; border-radius: 10px; }
+.yp-input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.yp-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; }
+
 /* ---------- 구역공과 사진 ---------- */
 .mt-photos-block { margin: 12px 0 4px; }
 .mt-photos-head {

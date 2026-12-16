@@ -193,8 +193,9 @@
     });
   }
 
-  /* 구역원 순서를 바꾼 직후 — 순서대로 그리는 나눔 현황표·출석 표를 서버를 다시 부르지 않고 바로 다시 그립니다. */
-  var ORDER_PANES = ['community', 'attendance'];
+  /* 구역원 순서를 바꾼 직후 — 순서대로 그리는 나눔 현황표·출석 표·모임 탭의 한 해 기도제목을
+     서버를 다시 부르지 않고 바로 다시 그립니다. */
+  var ORDER_PANES = ['community', 'attendance', 'meeting'];
   function repaintOrder() {
     ORDER_PANES.forEach(function (id) {
       var pane = CQ.panes[id];

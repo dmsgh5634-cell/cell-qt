@@ -6,7 +6,7 @@
   'use strict';
 
   var cfg = window.CELL_CONFIG || {};
-  var st = { el: null, expanded: {}, viewer: null };
+  var st = { el: null, expanded: {}, viewer: null, editing: null };
 
   /* 악보 사진 ------------------------------------------------------------
      사진은 폰에서 고르면 Canvas로 줄여서 data:image/jpeg;base64 문자열로 저장합니다.
@@ -136,6 +136,7 @@
   function render(container) {
     st.el = container;
     container.innerHTML =
+      yearCardHtml() +
       '<div class="card">' +
         '<div class="card-head">' +
           '<div>' +
@@ -152,11 +153,160 @@
     paint();
   }
 
+  /* -------------------------------------------------- 한 해 기도제목 (탭 맨 위)
+     구역원 한 명당 한 줄. 줄을 누르면 그 자리에서 입력창으로 바뀌고 저장됩니다.
+     본인 줄은 은은하게 강조해 바로 찾을 수 있게 했습니다. (members.year_prayer) */
+  var YP_MAX = (CQ.DB && CQ.DB.YEAR_PRAYER_MAX) || 80;
+
+  function yearPrayer(m) {
+    return String((m && m.year_prayer) || '').trim();
+  }
+
+  function yearCardHtml() {
+    return '<div class="card yp-card" id="ypCard">' +
+        '<div class="card-head">' +
+          '<div>' +
+            '<div class="kicker plain" id="ypKicker">올해</div>' +
+            '<h2 class="card-title" style="margin:2px 0 0">🙏 한 해 기도제목</h2>' +
+          '</div>' +
+          '<span class="tiny faint" id="ypCount"></span>' +
+        '</div>' +
+        '<div class="yp-list" id="ypList"></div>' +
+      '</div>';
+  }
+
+  function paintYear() {
+    var list = st.el && st.el.querySelector('#ypList');
+    if (!list) return;
+
+    var kicker = st.el.querySelector('#ypKicker');
+    if (kicker) kicker.textContent = new Date().getFullYear() + '년 · 한 줄 기도제목';
+
+    var members = CQ.state.members || [];
+    var countEl = st.el.querySelector('#ypCount');
+    var editing = st.editing || null;
+
+    if (!members.length) {
+      if (countEl) countEl.textContent = '';
+      list.innerHTML = '<div class="empty" style="padding:14px 6px">' +
+        '<span class="big">🫶</span>구역원을 먼저 추가해 주세요</div>';
+      return;
+    }
+
+    var filled = members.filter(function (m) { return yearPrayer(m); }).length;
+    if (countEl) countEl.textContent = filled + '/' + members.length + '명 적았어요';
+
+    list.innerHTML = members.map(function (m) {
+      var text = yearPrayer(m);
+      var isMe = m.id === CQ.state.me;
+      var name = CQ.esc(m.name);
+
+      // 지금 고치는 줄 — 그 자리에서 입력창·저장·취소
+      if (editing && editing.id === m.id) {
+        return '<div class="yp-row editing' + (isMe ? ' me' : '') + '">' +
+            '<div class="yp-edit-top">' +
+              CQ.avatarHtml(m) +
+              '<span class="yp-name">' + name + '</span>' +
+              (isMe ? '<span class="yp-me">나</span>' : '') +
+            '</div>' +
+            '<input class="input yp-input" id="ypInput" type="text" maxlength="' + YP_MAX + '" ' +
+              'value="' + CQ.esc(editing.text || '') + '" ' +
+              'placeholder="예: 올해는 가정예배를 매주 지키기" enterkeyhint="done" ' +
+              'autocomplete="off" aria-label="' + name + ' 한 해 기도제목">' +
+            '<div class="yp-actions">' +
+              '<button class="btn btn-ghost btn-sm" type="button" data-yp-cancel="' + CQ.esc(m.id) + '">취소</button>' +
+              '<button class="btn btn-primary btn-sm" type="button" data-yp-save="' + CQ.esc(m.id) + '">저장</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      return '<button class="yp-row' + (isMe ? ' me' : '') + '" type="button" data-yp="' + CQ.esc(m.id) + '" ' +
+          'aria-label="' + name + ' 한 해 기도제목 ' + (text ? '수정' : '입력') + '">' +
+          CQ.avatarHtml(m) +
+          '<span class="yp-name">' + name + '</span>' +
+          (text
+            ? '<span class="yp-text">' + CQ.esc(text) + '</span>'
+            : '<span class="yp-text none">아직 없어요</span>') +
+          '<span class="yp-tag">' + (text ? '수정' : '입력') + '</span>' +
+        '</button>';
+    }).join('');
+
+    list.querySelectorAll('[data-yp]').forEach(function (btn) {
+      btn.addEventListener('click', function () { startYearEdit(btn.dataset.yp); });
+    });
+    list.querySelectorAll('[data-yp-cancel]').forEach(function (btn) {
+      btn.addEventListener('click', function () { st.editing = null; paint(); });
+    });
+    list.querySelectorAll('[data-yp-save]').forEach(function (btn) {
+      btn.addEventListener('click', function () { saveYearPrayer(btn.dataset.ypSave, btn); });
+    });
+    var input = list.querySelector('#ypInput');
+    if (input && editing) {
+      input.addEventListener('input', function () {
+        if (st.editing) st.editing.text = input.value;
+      });
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          saveYearPrayer(editing.id, null);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          st.editing = null;
+          paint();
+        }
+      });
+    }
+  }
+
+  function startYearEdit(id) {
+    var m = CQ.state.memberById ? CQ.state.memberById(id) : null;
+    if (!m) return;
+    st.editing = { id: id, text: yearPrayer(m) };
+    paint();
+    var input = st.el && st.el.querySelector('#ypInput');
+    if (!input) return;
+    input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) { /* 무시 */ }
+    // 폰에서 키보드가 올라와도 입력창이 가려지지 않게
+    try { input.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { /* 무시 */ }
+  }
+
+  async function saveYearPrayer(id, btn) {
+    var editing = st.editing;
+    var text = editing && editing.id === id ? editing.text : '';
+    var value = String(text || '').replace(/\s+/g, ' ').trim().slice(0, YP_MAX);
+    if (btn) btn.disabled = true;
+    try {
+      var saved = await CQ.DB.updateMemberYearPrayer(id, value || null);
+      var cur = CQ.state.memberById ? CQ.state.memberById(id) : null;
+      if (cur) cur.year_prayer = (typeof saved === 'string' ? saved : value) || '';
+      st.editing = null;
+      paint();
+      CQ.toast(value ? '한 해 기도제목을 저장했어요' : '한 해 기도제목을 지웠어요');
+    } catch (err) {
+      if (btn) btn.disabled = false;            // 글이 날아가지 않게 입력창은 그대로 둡니다
+      CQ.toast(err && err.message ? err.message : '저장하지 못했어요');
+    }
+  }
+
   function paint() {
     if (!st.el) return;
+    var prevInput = st.el.querySelector('#ypInput');
+    var keepFocus = Boolean(prevInput) && document.activeElement === prevInput;
+    var caret = keepFocus ? prevInput.selectionStart : 0;
+
     var m = meeting();
     st.el.querySelector('#mtWeek').textContent =
       CQ.weekRangeLabel(CQ.state.weekStart) + ' · ' + cfg.LEADER_NOTE;
+
+    paintYear();                                 // 30초마다 새로 받아도 고치던 글은 그대로
+    if (keepFocus && st.editing) {
+      var input = st.el.querySelector('#ypInput');
+      if (input) {
+        input.focus();
+        try { input.setSelectionRange(caret, caret); } catch (err) { /* 무시 */ }
+      }
+    }
 
     var html = '';
     // 제목·본문·질문이 비어 있어도 구역공과 사진이 있으면 빈 상태 안내를 숨깁니다(m.empty).
