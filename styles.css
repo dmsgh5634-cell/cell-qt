@@ -916,6 +916,14 @@ h3.title-sm {
 }
 .mo-day.sel .d-ch { color: var(--accent); }
 
+.mo-error {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--terra);
+}
+
 .mo-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;

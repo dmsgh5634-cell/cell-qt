@@ -224,6 +224,7 @@
         '</div>' +
         '<div class="mo-grid" id="moGrid"></div>' +
         '<div class="mo-stats" id="moStats"></div>' +
+        '<div class="mo-error hidden" id="moErr"></div>' +
       '</div>' +
       '<div class="card mo-today" id="moToday"></div>';
 
@@ -273,6 +274,12 @@
     if (stats) stats.innerHTML = statsHtml();
     var card = el('#moToday');
     if (card) card.innerHTML = checkHtml();
+
+    var err = el('#moErr');
+    if (err) {
+      err.classList.toggle('hidden', !st.error);
+      err.textContent = st.error ? st.error + ' · 잠시 뒤 다시 열어 주세요' : '';
+    }
   }
 
   function gridHtml() {
