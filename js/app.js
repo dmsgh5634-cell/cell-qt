@@ -68,7 +68,17 @@
         CQ.DB.prayers(40, 'prayer'),
         CQ.DB.meeting(week)
       ]);
-      CQ.state.members = out[0] || [];
+      var rawMembers = out[0] || [];
+      var palette = CQ.AVATAR_COLORS || [];
+      // 같은 프로필 색깔(부부 등)끼리 나란히 보이도록 정렬하고, 같은 색 안에서는 등록 순서를 유지합니다.
+      CQ.state.members = rawMembers.map(function (m, idx) {
+        return { m: m, idx: idx, ci: palette.indexOf(CQ.memberColor(m)) };
+      }).sort(function (a, b) {
+        var ca = a.ci >= 0 ? a.ci : 999;
+        var cb = b.ci >= 0 ? b.ci : 999;
+        if (ca !== cb) return ca - cb;
+        return a.idx - b.idx;
+      }).map(function (x) { return x.m; });
       CQ.state.checks = out[1] || [];
       CQ.state.meditations = out[2] || [];
       CQ.state.prayers = out[3] || [];
