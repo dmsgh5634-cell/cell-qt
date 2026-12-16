@@ -377,7 +377,8 @@
         WEEK_KO[CQ.parseYmd(day).getDay()] + ') 기록';
 
     return '<div class="mo-today-head">' +
-        '<div class="mo-today-label">' + CQ.esc(title) + ' <span class="md">(' + md + ')</span></div>' +
+        '<div class="mo-today-label">' + CQ.esc(title) +
+          (isToday ? ' <span class="md">(' + md + ')</span>' : '') + '</div>' +
         (isToday ? '' : '<button class="btn btn-sm" data-goto-today type="button">오늘로</button>') +
       '</div>' +
       '<div class="mo-who-row">' +
