@@ -210,9 +210,18 @@
             '&order=' + (sortOk ? 'sort_order.asc.nullslast,created_at.asc' : 'created_at.asc'));
           break;
         } catch (err) {
-          if (sortOk && isMissingColumn(err, 'sort_order')) { sortOk = false; continue; }
-          if (colorOk && isMissingColumn(err, 'color')) { colorOk = false; continue; }
-          if (yearPrayerOk && isMissingColumn(err, 'year_prayer')) { yearPrayerOk = false; continue; }
+          /* 42703이면 어느 칸이 없는지부터 가립니다. 서버 메시지에는 칸 이름이 들어 있어
+             정확히 그 칸만 빼고 다시 받습니다. 이름을 알 수 없는 42703이면 나중에 더한
+             칸(year_prayer → sort_order → color)부터 하나씩 빼 봅니다. */
+          var text = errText(err);
+          if (yearPrayerOk && text.indexOf('year_prayer') >= 0) { yearPrayerOk = false; continue; }
+          if (sortOk && text.indexOf('sort_order') >= 0) { sortOk = false; continue; }
+          if (colorOk && text.indexOf('color') >= 0) { colorOk = false; continue; }
+          if (isMissingColumn(err)) {
+            if (yearPrayerOk) { yearPrayerOk = false; continue; }
+            if (sortOk) { sortOk = false; continue; }
+            if (colorOk) { colorOk = false; continue; }
+          }
           throw err;
         }
       }
