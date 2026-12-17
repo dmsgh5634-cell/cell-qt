@@ -95,9 +95,13 @@
         '</div>' +
         // ‹ 이번 주 · 12/13 – 12/19 › — 주를 넘겨 지난주·다음 주 기록을 봅니다
         '<div class="week-nav">' +
-          '<button class="wk-arrow" id="cmPrevWeek" type="button" aria-label="지난주 보기">‹</button>' +
+          '<button class="wk-arrow" id="cmPrevWeek" type="button" aria-label="지난주 보기">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>' +
+          '</button>' +
           '<span class="wk-label" id="cmWeekLabel">이번 주 · ' + CQ.esc(CQ.weekRangeLabel(currentWeek())) + '</span>' +
-          '<button class="wk-arrow" id="cmNextWeek" type="button" aria-label="다음 주 보기">›</button>' +
+          '<button class="wk-arrow" id="cmNextWeek" type="button" aria-label="다음 주 보기">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' +
+          '</button>' +
           '<button class="btn btn-ghost btn-sm hidden" id="cmToday" type="button">오늘로</button>' +
         '</div>' +
         '<div class="week-strip" id="cmWeekStrip"></div>' +
