@@ -20,7 +20,8 @@
     date: null,
     step: 0,
     trans: CQ.storeGet('cq_qt_trans', 'modern') || 'modern',
-    quiz: {},
+    quiz: {},        // 문항별로 정답을 맞힌 보기 (qi → oi)
+    quizWrong: {},   // 문항별로 이미 골랐던 오답 보기 (qi → [oi, …])
     applyChecks: {},
     cues: null,
     player: null,
@@ -93,14 +94,36 @@
     }
   }
 
-  function quizStoreKey() {
-    return 'cq_quiz_' + st.date + '_' + memberId();
-  }
+  function quizStoreKey() { return 'cq_quiz_' + st.date + '_' + memberId(); }
+  function quizWrongKey() { return 'cq_quizwrong_' + st.date + '_' + memberId(); }
+
+  /* 정답을 맞힌 보기는 st.quiz(qi → oi), 이미 골랐던 오답은 st.quizWrong(qi → [oi…])에
+     나눠 담습니다. 오답은 해설을 보여 주지 않고 "틀렸습니다"만 띄운 뒤 다시 고를 수 있게 두고,
+     정답을 맞힌 문항만 잠가 해설을 보여 줍니다. (예전 저장값은 오답도 st.quiz 에 있었으므로
+     읽을 때 오답 목록으로 옮겨 줍니다.) */
   function loadQuiz() {
-    return CQ.storeGet(quizStoreKey(), {}) || {};
+    st.quiz = CQ.storeGet(quizStoreKey(), {}) || {};
+    st.quizWrong = CQ.storeGet(quizWrongKey(), {}) || {};
+    quizList().forEach(function (q, i) {
+      var picked = st.quiz[i];
+      if (typeof picked === 'number' && picked !== q.answer) {
+        var list = st.quizWrong[i] || [];
+        if (list.indexOf(picked) < 0) list.push(picked);
+        st.quizWrong[i] = list;
+        delete st.quiz[i];
+      }
+    });
+    saveQuiz();
+    return st.quiz;
   }
   function saveQuiz() {
     CQ.storeSet(quizStoreKey(), st.quiz);
+    CQ.storeSet(quizWrongKey(), st.quizWrong);
+  }
+  function quizList() { return (st.data && st.data.quiz) || []; }
+  // 퀴즈를 다 맞혔는지 — 문항이 하나도 없는 날은 통과로 봅니다
+  function quizAllRight() {
+    return quizList().every(function (q, i) { return st.quiz[i] === q.answer; });
   }
 
   /* 5.적용 체크 — 날짜·구역원마다 이 기기에 저장한다 (cq_apply_<날짜>_<이름>) */
@@ -145,7 +168,10 @@
       '<div class="foot-nav">' +
         '<button class="btn" id="qtPrev" type="button">← 이전</button>' +
         '<button class="btn btn-primary" id="qtNext" type="button">다음 →</button>' +
-      '</div>';
+        // 마지막 단계(06 기도)에서는 '다음 →' 자리에 이 버튼이 들어온다
+        '<button class="btn qt-done-btn hidden" id="qtFinish" type="button">✓ 오늘 큐티 완료</button>' +
+      '</div>' +
+      '<p class="tiny foot-hint hidden" id="qtNextHint">퀴즈를 모두 맞히면 다음으로 넘어갈 수 있어요</p>';
 
     st.player = CQ.Player(container.querySelector('#qtPlayer'), {
       onCue: function (key) { highlight(key); },
@@ -168,7 +194,14 @@
       if (applyBtn) toggleApply(Number(applyBtn.dataset.apply));
     });
     container.querySelector('#qtPrev').addEventListener('click', function () { setStep(st.step - 1); });
-    container.querySelector('#qtNext').addEventListener('click', function () { setStep(st.step + 1); });
+    container.querySelector('#qtNext').addEventListener('click', function () {
+      // 02 퀴즈는 모두 맞히기 전까지 다음 단계로 넘어가지 못한다
+      if (st.step === 1 && !quizAllRight()) {
+        CQ.toast('퀴즈를 모두 맞히면 다음으로 넘어갈 수 있어요');
+        return;
+      }
+      setStep(st.step + 1);
+    });
 
     container.querySelector('#qtSteps').addEventListener('click', function (event) {
       var btn = event.target.closest('.step');
@@ -231,9 +264,9 @@
     var done = amDone();
     var total = CQ.state.members.length;
     var count = CQ.state.checks.filter(function (c) { return c.day === qtDay() && c.qt_done; }).length;
-    // 06 기도 맨 아래 버튼이 상태·문구를 보여 준다
+    // 06 기도 맨 아래(다음 → 자리)의 완료 버튼이 상태·문구를 보여 준다
     st.el.querySelectorAll('.qt-done-btn').forEach(function (btn) {
-      btn.textContent = done ? '✓ 오늘 큐티 완료' : '오늘 큐티 완료';
+      btn.textContent = done ? '✓ 오늘 큐티 완료됨' : '✓ 오늘 큐티 완료';
       btn.classList.toggle('done', done);
       btn.classList.toggle('btn-primary', !done);
       btn.setAttribute('aria-pressed', done ? 'true' : 'false');
@@ -270,6 +303,11 @@
   function setStep(i) {
     var next = Math.max(0, Math.min(STEPS.length - 1, i));
     if (next === st.step) return;
+    // 위 단계 막대를 눌러 건너뛰더라도 02 퀴즈를 다 맞히기 전에는 앞으로 못 간다
+    if (st.step === 1 && next > 1 && !quizAllRight()) {
+      CQ.toast('퀴즈를 모두 맞히면 다음으로 넘어갈 수 있어요');
+      return;
+    }
     st.step = next;
     paintSteps();
     paintReader();
@@ -316,23 +354,40 @@
       html += '<div class="reader-title"><span class="num">05</span>적용 <span class="faint tiny">실천한 항목을 눌러 체크해 두세요</span></div>';
       html += '<div id="applyBox">' + actionsHtml(d.actions) + '</div>';
     } else {
+      // 마지막 단계 — 본문에는 '함께 완료 M/N명'만 두고, 완료 버튼은 발밑 줄 '다음 →' 자리에 있다
       html += '<div class="reader-title"><span class="num">06</span>기도</div>';
       html += '<div class="prayer-text">' + proseHtml(d.prayer) + '</div>';
       html += '<div class="divider"></div>' +
-        '<div class="spread qt-done-end">' +
-          '<button class="btn qt-done-btn" id="qtFinish" type="button">오늘 큐티 완료</button>' +
-          '<span class="tiny faint qt-done-who"></span>' +
-        '</div>' +
-        '<p class="tiny faint" style="margin-top:8px">오늘 큐티를 다 마치셨으면 여기서 완료를 눌러 주세요.</p>';
+        '<p class="tiny faint qt-done-who qt-done-end" style="margin:0">함께 완료 0/0명</p>' +
+        '<p class="tiny faint" style="margin:8px 0 0">오늘 큐티를 다 마치셨으면 아래 완료 버튼을 눌러 주세요.</p>';
     }
 
     host.innerHTML = html;
     wireReader(host);
-    paintDone(); // 기도 단계 맨 아래 완료 버튼도 본문을 그린 뒤에 상태를 맞춘다
+    paintDone(); // 마지막 단계 맨 아래 완료 버튼도 본문을 그린 뒤에 상태를 맞춘다
+    paintFoot();  // 단계에 따라 '다음 →' / 완료 버튼 자리를 정리한다
     // 재생 중이면 현재 위치의 문장을 다시 칠한다
     if (st.player && st.player.isPlaying()) {
       highlight(st.lastCueKey || null, true);
     }
+  }
+
+  /* 발밑 이동 줄 — 마지막 단계에서는 '다음 →' 대신 '✓ 오늘 큐티 완료' 버튼,
+     02 퀴즈에서는 모든 문항을 맞히기 전까지 '다음 →'을 잠그고 이유를 아래에 보여 준다. */
+  function paintFoot() {
+    if (!st.el) return;
+    var last = st.step === STEPS.length - 1;
+    var canNext = !(st.step === 1 && !quizAllRight());
+    var nextBtn = st.el.querySelector('#qtNext');
+    var doneBtn = st.el.querySelector('#qtFinish');
+    var hint = st.el.querySelector('#qtNextHint');
+    if (nextBtn) {
+      nextBtn.classList.toggle('hidden', last);
+      nextBtn.classList.toggle('is-locked', !canNext);
+      nextBtn.setAttribute('aria-disabled', canNext ? 'false' : 'true');
+    }
+    if (doneBtn) doneBtn.classList.toggle('hidden', !(last && Boolean(st.data)));
+    if (hint) hint.classList.toggle('hidden', last || canNext);
   }
 
   function proseHtml(text) {
@@ -396,35 +451,46 @@
 
   /* ---------------------------------------------------------------- 퀴즈 */
   function quizHtml() {
-    var d = st.data;
-    var quiz = d.quiz || [];
+    var quiz = quizList();
     if (!quiz.length) return '<p class="faint">이 날은 퀴즈가 없습니다.</p>';
     var html = quiz.map(function (q, qi) {
       var picked = st.quiz[qi];
-      var answered = typeof picked === 'number';
+      var solved = picked === q.answer;      // 정답을 맞힌 문항만 해설을 보여 주고 잠근다
+      var wrongs = st.quizWrong[qi] || [];
       var opts = (q.options || []).map(function (opt, oi) {
         var cls = 'opt';
-        if (answered) {
+        var dis = false;
+        if (solved) {
           if (oi === q.answer) cls += ' right';
-          else if (oi === picked) cls += ' wrong';
+          dis = true;
+        } else if (wrongs.indexOf(oi) >= 0) {
+          cls += ' wrong';                     // 틀린 보기에만 오답 표시 — 해설은 달지 않는다
+          dis = true;
         }
         return '<button class="' + cls + '" type="button" data-q="' + qi + '" data-o="' + oi + '"' +
-          (answered ? ' disabled' : '') + '>' +
+          (dis ? ' disabled' : '') + '>' +
           '<span class="mark">' + String.fromCharCode(65 + oi) + '</span>' +
           '<span>' + CQ.esc(opt) + '</span></button>';
       }).join('');
-      var exp = answered
-        ? '<div class="quiz-exp"><b>' + (picked === q.answer ? '정답이에요. ' : '아쉬워요. ') + '</b>' +
-          CQ.esc(q.explanation || '') + '</div>'
-        : '';
+      var exp = solved
+        ? '<div class="quiz-exp"><b>정답이에요. </b>' + CQ.esc(q.explanation || '') + '</div>'
+        : (wrongs.length ? '<p class="quiz-fail" role="status">✗ 틀렸습니다. 다른 보기를 골라 보세요.</p>' : '');
       return '<div class="quiz-q"><p class="quiz-stem"><span class="qn">Q' + (qi + 1) + '</span>' +
         CQ.esc(q.question) + '</p>' + opts + exp + '</div>';
     }).join('');
-    var allAnswered = quiz.every(function (_, i) { return typeof st.quiz[i] === 'number'; });
-    if (allAnswered) {
+    if (quizAllRight()) {
       html += '<button class="btn btn-sm" id="quizReset" type="button" style="margin-top:6px">↻ 다시 풀기</button>';
     }
     return html;
+  }
+
+  function drawQuiz(host) {
+    var box = host.querySelector('#quizBox');
+    if (box) {
+      box.innerHTML = quizHtml();
+      wireQuiz(host);
+    }
+    paintFoot();
   }
 
   function wireQuiz(host) {
@@ -432,26 +498,31 @@
       btn.addEventListener('click', function () {
         var qi = Number(btn.dataset.q);
         var oi = Number(btn.dataset.o);
-        if (typeof st.quiz[qi] === 'number') return;
-        st.quiz[qi] = oi;
-        saveQuiz();
-        var box = host.querySelector('#quizBox');
-        if (box) {
-          box.innerHTML = quizHtml();
-          wireQuiz(host);
+        var q = quizList()[qi];
+        if (!q) return;
+        if (st.quiz[qi] === q.answer) return;                    // 이미 맞힌 문항은 잠김
+        if ((st.quizWrong[qi] || []).indexOf(oi) >= 0) return;    // 이미 틀렸던 보기
+
+        var before = quizAllRight();
+        if (oi === q.answer) {
+          st.quiz[qi] = oi;                                      // 정답 — 해설이 보인다
+        } else {
+          var list = st.quizWrong[qi] || [];
+          list.push(oi);
+          st.quizWrong[qi] = list;                               // 오답 — "틀렸습니다"만
         }
+        saveQuiz();
+        drawQuiz(host);
+        if (!before && quizAllRight()) CQ.toast('퀴즈를 모두 맞혔어요! 다음으로 넘어갈 수 있어요');
       });
     });
     var reset = host.querySelector('#quizReset');
     if (reset) {
       reset.addEventListener('click', function () {
         st.quiz = {};
+        st.quizWrong = {};
         saveQuiz();
-        var box = host.querySelector('#quizBox');
-        if (box) {
-          box.innerHTML = quizHtml();
-          wireQuiz(host);
-        }
+        drawQuiz(host);
       });
     }
   }

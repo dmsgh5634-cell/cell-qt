@@ -712,6 +712,8 @@ h3.title-sm {
 .opt.wrong { border-color: var(--terra); background: var(--terra-soft); }
 .opt.wrong .mark { background: var(--terra); color: #fff; border-color: var(--terra); }
 .opt[disabled] { cursor: default; }
+/* 오답을 골랐을 때 — 해설 대신 이 한 줄만 */
+.quiz-fail { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--terra); }
 .quiz-exp {
   font-size: 13.5px;
   line-height: 1.7;
@@ -727,6 +729,9 @@ h3.title-sm {
 
 .foot-nav { display: flex; gap: 8px; margin-top: 4px; }
 .foot-nav .btn { flex: 1; }
+/* 02 퀴즈를 다 못 맞혔을 때 — 누르면 이유를 알려 주도록 흐리게만 하고 탭은 받는다 */
+.foot-nav .btn.is-locked { opacity: 0.45; }
+.foot-hint { margin: 8px 0 0; text-align: center; color: var(--terra); font-weight: 600; }
 
 /* ---------- 성경 (월간 달력 · 읽은 장수 · 가정예배 기록) ----------
    `오늘의 큐티` 미니앱의 달력 화면과 같은 결로 맞췄습니다. 폰 한 화면(375×812)에
