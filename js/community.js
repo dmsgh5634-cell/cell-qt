@@ -138,8 +138,7 @@
       onPosted: function () {
         if (!isThisWeek(shownWeek())) {
           st.offset = 0;
-          paint();
-          CQ.toast('올린 묵상은 이번 주에 있어요');
+          paint();          // 돌아온 뒤 올린 글이 맨 위에 보인다
         }
       }
     });
