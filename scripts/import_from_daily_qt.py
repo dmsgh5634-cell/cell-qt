@@ -193,6 +193,13 @@ def main():
     if args.qt_json:
         with open(args.qt_json, encoding="utf-8") as f:
             entry = json.load(f)
+        if isinstance(entry, dict) and isinstance(entry.get("data"), dict) and isinstance(entry["data"].get("values"), dict):
+            vals = entry["data"]["values"]
+            raw = vals.get(f"qt_entry_{date_str}") or next(iter(vals.values()), None)
+            if isinstance(raw, str):
+                entry = json.loads(raw)
+            elif isinstance(raw, dict):
+                entry = raw
         entry["date"] = entry.get("date") or date_str
         fill_modern(entry)
         path = write_qt(date_str, entry)
