@@ -138,8 +138,17 @@
     var feedEl = root.querySelector('#' + id + 'Feed');
     var headCount = root.querySelector('#' + id + 'FeedCount');
 
-    function paint() {
+    /* 이 탭이 보여 줄 글 — opts.days 를 준 탭(나눔)은 그 주(일~토)에 쓴 글만 남긴다.
+       기도제목 탭처럼 days 가 없는 곳은 예전처럼 최근 글 그대로. */
+    function visibleList() {
       var list = listOf(kind);
+      var days = typeof opts.days === 'function' ? opts.days() : null;
+      if (!days || !days.length) return list;
+      return list.filter(function (p) { return days.indexOf(p.day) >= 0; });
+    }
+
+    function paint() {
+      var list = visibleList();
       if (headCount) headCount.textContent = list.length ? list.length + '개' : '';
       if (!feedEl) return;
       if (!list.length) {
@@ -202,6 +211,7 @@
         ta.value = '';
         setCount();
         await CQ.refresh();
+        if (typeof opts.onPosted === 'function') opts.onPosted(CQ.today());
         paint();
         CQ.toast(opts.doneToast || '올렸어요 🌿');
         if (feedEl) feedEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
