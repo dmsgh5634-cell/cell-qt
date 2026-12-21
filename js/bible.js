@@ -15,6 +15,9 @@
      +  : extra_chapters + 1
      −  : extra_chapters 가 있으면 하나 줄이고,
           없으면 read_mask 의 가장 높은 비트를 끈다 (0장까지 막힘없이)
+     숫자 직접 입력 : fromTotal(장수, read_mask) — 지금 비트는 되도록 두고,
+          모자라면(지금 비트 수보다 적으면) 높은 비트부터 끄고, 남으면 extra_chapters 로.
+          어느 경우든 popcount(read_mask) + extra_chapters 가 입력한 장수와 같아집니다.
 
    날짜 기준: 이 탭의 기록 날짜는 새벽 4시까지 전날로 셉니다(미니앱과 같게).
    웹앱 전체(주 시작·나눔 탭)는 자정 기준 그대로입니다.
@@ -39,7 +42,8 @@
     loadedAt: 0,
     error: '',
     saving: false,
-    warned: false
+    warned: false,
+    numOpenedAt: 0     // 직접 입력 창을 연 시각 — 여는 두 번째 탭이 바로 닫지 않게
   };
 
   var pending = {};     // day -> { mask, extra, sunday, worship }  화면에 먼저 보여 주고 저장은 뒤따라
@@ -107,6 +111,28 @@
       if ((mask >> i) & 1) return mask & ~(1 << i);
     }
     return 0;
+  }
+  /* 직접 입력한 총 장수 → { mask, extra }
+     - read_mask 의 비트는 큐티·부부 앱이 읽은 장 표시로 켜 둔 것이라 되도록 건드리지 않는다.
+     - 입력 장수가 지금 비트 수(popcount)보다 적을 때만, 높은 비트부터 끈다(− 버튼과 같은 순서).
+     - 남는 장수는 extra_chapters 에 넣는다(+ 버튼과 같은 방식, 0~MAX_EXTRA).
+     합이 늘 입력한 장수와 같아진다. */
+  function maxTotalFor(mask) { return popcount((Number(mask) || 0) & 31) + MAX_EXTRA; }
+  function fromTotal(total, mask) {
+    var cur = (Number(mask) || 0) & 31;
+    var pop = popcount(cur);
+    var t = Math.floor(Number(total) || 0);
+    if (t < 0) t = 0;
+    if (t > pop + MAX_EXTRA) t = pop + MAX_EXTRA;
+    if (t === 0) return { mask: 0, extra: 0 };
+    if (t < pop) {
+      var keep = 0, left = t;
+      for (var i = 0; i < 5 && left > 0; i++) {
+        if ((cur >> i) & 1) { keep |= (1 << i); left--; }
+      }
+      return { mask: keep, extra: 0 };
+    }
+    return { mask: cur, extra: t - pop };
   }
   function savedOf(row) {
     if (!row) return { mask: 0, extra: 0, sunday: 0, worship: false };
@@ -226,9 +252,38 @@
         '<div class="mo-stats" id="moStats"></div>' +
         '<div class="mo-error hidden" id="moErr"></div>' +
       '</div>' +
-      '<div class="card mo-today" id="moToday"></div>';
+      '<div class="card mo-today" id="moToday"></div>' +
+      /* 숫자를 누르면 뜨는 직접 입력 창 — paint() 가 건드리지 않게 카드 밖에 둔다 */
+      '<div class="num-pop hidden" id="moNumPop" role="dialog" aria-modal="true" aria-labelledby="moNumTitle">' +
+        '<div class="num-pop-backdrop" data-num-cancel></div>' +
+        '<form class="num-pop-card" id="moNumForm" novalidate>' +
+          '<div class="num-pop-head">' +
+            '<h3 class="num-pop-title" id="moNumTitle">읽은 장수 입력</h3>' +
+            '<div class="num-pop-sub" id="moNumSub"></div>' +
+          '</div>' +
+          '<div class="num-pop-field">' +
+            '<input class="num-pop-input" id="moNumInput" type="text" inputmode="numeric" pattern="[0-9]*"' +
+              ' maxlength="3" enterkeyhint="done" autocomplete="off" autocorrect="off"' +
+              ' autocapitalize="off" spellcheck="false" aria-label="읽은 장수" aria-describedby="moNumMsg">' +
+            '<span class="num-pop-unit" aria-hidden="true">장</span>' +
+          '</div>' +
+          '<p class="num-pop-msg" id="moNumMsg" role="status" aria-live="polite"></p>' +
+          '<div class="num-pop-actions">' +
+            '<button class="btn" type="button" data-num-cancel>취소</button>' +
+            '<button class="btn btn-primary" type="submit">저장</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
 
     container.addEventListener('click', function (event) {
+      if (event.target.closest('#moStepVal')) { openNumInput(); return; }
+      if (event.target.closest('[data-num-cancel]')) {
+        // 열자마자 0.35초 안에 바깥을 누르는 건 방금 누른 두 번째 탭일 수 있어 그냥 둔다
+        if (event.target.closest('.num-pop-backdrop') && Date.now() - st.numOpenedAt < 320) return;
+        closeNumInput();
+        return;
+      }
+
       var nav = event.target.closest('#moPrev, #moNext');
       if (nav) { shiftMonth(nav.id === 'moNext' ? 1 : -1); return; }
 
@@ -240,6 +295,26 @@
 
       if (event.target.closest('#moWorship')) { toggleWorship(); return; }
       if (event.target.closest('[data-goto-today]')) { goToday(); return; }
+    });
+
+    var numForm = container.querySelector('#moNumForm');
+    if (numForm) {
+      numForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        submitNumInput();
+      });
+    }
+    var numInputEl = container.querySelector('#moNumInput');
+    if (numInputEl) {
+      // 숫자만 남기고 앞의 쓸데없는 0은 지운다 (붙여넣기·자판 대비)
+      numInputEl.addEventListener('input', function () {
+        var clean = String(numInputEl.value || '').replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '').slice(0, 3);
+        if (clean !== numInputEl.value) numInputEl.value = clean;
+        setNumMsg('');
+      });
+    }
+    container.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') closeNumInput();
     });
 
     st.month = monthOf(today());
@@ -392,7 +467,9 @@
         '<div class="mo-step">' +
           '<button class="mo-step-btn" type="button" data-bump="-1" aria-label="읽은 장수 줄이기"' +
             (total === 0 ? ' disabled' : '') + '>−</button>' +
-          '<span class="mo-step-val' + (total > 0 ? ' on' : '') + '">' + total + '<small>장</small></span>' +
+          '<button class="mo-step-val' + (total > 0 ? ' on' : '') + '" id="moStepVal" type="button"' +
+            ' aria-haspopup="dialog" aria-label="읽은 장수 ' + total + '장, 눌러서 직접 입력" title="눌러서 장수 직접 입력">' +
+            total + '<small>장</small></button>' +
           '<button class="mo-step-btn" type="button" data-bump="1" aria-label="읽은 장수 늘리기"' +
             (v.extra >= MAX_EXTRA ? ' disabled' : '') + '>+</button>' +
         '</div>' +
@@ -402,6 +479,90 @@
       '<div class="mo-today-foot">' +
         (members ? '우리 구역 가정예배 <b>' + done + '/' + members + '</b>명' : '') +
       '</div>';
+  }
+
+  /* ------------------------------------------------ 읽은 장수 직접 입력 창 */
+  function setNumMsg(text) {
+    var m = el('#moNumMsg');
+    if (m) m.textContent = text || '';
+  }
+
+  function openNumInput() {
+    if (!me()) { CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    if (!st.day) return;
+    var pop = el('#moNumPop'), input = el('#moNumInput'), sub = el('#moNumSub');
+    if (!pop || !input) return;
+    var v = shown(st.day);
+    var total = popcount(v.mask) + v.extra;
+    var max = maxTotalFor(v.mask);
+    var p = CQ.parseYmd(st.day);
+    var isToday = st.day === today();
+    if (sub) {
+      sub.textContent = (isToday ? '오늘' : (p.getMonth() + 1) + '월 ' + p.getDate() + '일 (' + WEEK_KO[p.getDay()] + ')') +
+        ' · 0~' + max + '장';
+    }
+    input.value = String(total);
+    setNumMsg('');
+    st.numOpenedAt = Date.now();
+    pop.classList.remove('hidden');
+    // 누른 그 순간에 포커스를 줘야 아이폰에서 숫자 키패드가 바로 올라온다
+    try { input.focus(); input.select(); } catch (err) { /* ignore */ }
+  }
+
+  function closeNumInput() {
+    var pop = el('#moNumPop'), input = el('#moNumInput');
+    if (pop) pop.classList.add('hidden');
+    if (input) { try { input.blur(); } catch (err) { /* ignore */ } }
+  }
+
+  async function submitNumInput() {
+    if (!me()) { closeNumInput(); CQ.toast('먼저 내 이름을 골라 주세요'); return; }
+    var day = st.day;
+    var input = el('#moNumInput');
+    if (!day || !input) return;
+    var raw = String(input.value || '').replace(/[^0-9]/g, '');
+    if (!raw.length) {
+      setNumMsg('장수를 숫자로 입력해 주세요');
+      try { input.focus(); } catch (err) { /* ignore */ }
+      return;
+    }
+    var total = parseInt(raw, 10);
+    var v = shown(day);
+    if (total > maxTotalFor(v.mask)) {
+      setNumMsg('한 날 ' + maxTotalFor(v.mask) + '장까지만 입력할 수 있어요');
+      try { input.focus(); } catch (err) { /* ignore */ }
+      return;
+    }
+
+    if (!covered(day)) {
+      await ensureRange(true);
+      if (!covered(day)) {
+        setNumMsg('그날 기록을 불러오지 못했어요. 잠시 뒤 다시 해 주세요');
+        return;
+      }
+      v = shown(day);
+      if (total > maxTotalFor(v.mask)) {
+        setNumMsg('한 날 ' + maxTotalFor(v.mask) + '장까지만 입력할 수 있어요');
+        try { input.focus(); } catch (err) { /* ignore */ }
+        return;
+      }
+    }
+
+    var mapped = fromTotal(total, v.mask);
+    var cur = popcount(v.mask) + v.extra;
+    closeNumInput();
+    if (total === cur && mapped.mask === v.mask && mapped.extra === v.extra) { paint(); return; }
+
+    if (mapped.extra !== v.extra && CQ.DB.supportsExtra && !CQ.DB.supportsExtra()) {
+      CQ.toast('따로 읽은 장수는 Supabase에 칸을 만들면 저장돼요');
+      return;
+    }
+
+    pending[day] = { mask: mapped.mask, extra: mapped.extra, sunday: v.sunday, worship: v.worship };
+    if (queue.indexOf(day) < 0) queue.push(day);
+    paint();
+    CQ.toast(total > 0 ? '읽은 장수를 ' + total + '장으로 저장했어요' : '읽은 장수를 0장으로 비웠어요');
+    flush();
   }
 
   /* --------------------------------------------------------------- 동작 */
