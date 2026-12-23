@@ -14,6 +14,8 @@
     { id: 'meeting', label: '모임', icon: '<path d="M12 3.4c2.5 3.1 4.7 5.4 4.7 8.5a4.7 4.7 0 1 1-9.4 0c0-1.4.5-2.7 1.4-3.9.4 1.2 1 1.9 1.8 2.3-.7-2.5-.2-4.8 1.5-6.9Z"/>' },
     { id: 'attendance', label: '출석', icon: '<rect x="4.2" y="5.4" width="15.6" height="14.4" rx="3"/><path d="M8.4 3.6v3.2M15.6 3.6v3.2"/><path d="M8.7 12.6l2.2 2.2 4.4-4.4"/>' }
   ];
+  // 구역장 모드 사이드바(leader.js)가 같은 탭 이름·아이콘을 씁니다
+  CQ.TABS = TABS;
 
   var app = {
     ready: false,
@@ -158,9 +160,11 @@
   function showTab(id) {
     app.tab = id;
     try { sessionStorage.setItem('cq_tab', id); } catch (err) {}
+    document.body.setAttribute('data-active-tab', id);   // 구역장 모드 배치 선택에 씁니다
     document.querySelectorAll('.tab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === id);
     });
+    if (CQ.Leader && typeof CQ.Leader.syncActive === 'function') CQ.Leader.syncActive(id);
     document.querySelectorAll('.pane').forEach(function (p) {
       p.classList.toggle('hidden', p.id !== 'pane-' + id);
     });
@@ -174,6 +178,14 @@
     if (pane.onShow) pane.onShow();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
+
+  CQ.showTab = showTab;
+
+  /* 화면 모습(일반 ↔ 구역장 모드)이 바뀔 때 그 탭을 새로 그리게 합니다 */
+  CQ.forceRender = function (id) {
+    app.rendered[id] = false;
+    if (app.tab === id) showTab(id);
+  };
 
   function repaintActive() {
     var pane = CQ.panes[app.tab];
@@ -482,6 +494,8 @@
   async function boot() {
     buildTabs();
     renderHeader();
+    // 구역장 모드 상태(이 기기에 기억)를 화면이 그려지기 전에 먼저 맞춥니다
+    if (CQ.Leader && typeof CQ.Leader.init === 'function') CQ.Leader.init();
 
     var startTab = 'qt';
     try {
@@ -493,6 +507,8 @@
         if (TABS.some(function (x) { return x.id === savedTab; })) startTab = savedTab;
       }
     } catch (err) { startTab = 'qt'; }
+    // 구역장 모드가 켜져 있으면 열 때 모임 탭부터 보여 줍니다
+    if (CQ.Leader && CQ.Leader.isOn()) startTab = 'meeting';
 
     var sheetClose = document.getElementById('sheetCloseBtn');
     if (sheetClose) sheetClose.addEventListener('click', CQ.closeSheet);

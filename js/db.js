@@ -385,6 +385,24 @@
         };
       });
     },
+    /* 한 주(일~토) 기도제목 — 구역장 모드의 '한 주 기도제목'이 주차마다 새로
+       읽는 목록입니다. kind='prayer' 이고 day 가 그 주 범위 안인 줄만 받습니다
+       (day === week_start 인 줄이 그 주의 대표 줄). 표·칸은 그대로 prayers 입니다. */
+    prayersWeek: async function (weekStart, weekEnd) {
+      var rows = await rq('/prayers?select=id,member_id,kind,body,day,created_at' +
+        '&kind=eq.prayer&day=gte.' + weekStart + '&day=lte.' + weekEnd +
+        '&order=created_at.asc&limit=500');
+      return (rows || []).map(function (r) {
+        return {
+          id: r.id,
+          member_id: r.member_id,
+          kind: r.kind,
+          body: r.body,
+          day: r.day,
+          created_at: r.created_at
+        };
+      });
+    },
     // '응답됨' 체크 — answered_at 에 시각을 넣고, 해제하면 null 로 되돌립니다.
     setPrayerAnswered: async function (id, answered) {
       if (!answeredOk) throw answeredSetupError();
@@ -599,6 +617,12 @@
         return Object.assign({}, p, { amen_by: amens[p.id] || [] });
       });
     },
+    prayersWeek: async function (weekStart, weekEnd) {
+      return readList(K.prayers).filter(function (p) {
+        return p.kind === 'prayer' && p.day >= weekStart && p.day <= weekEnd;
+      }).map(function (p) { return Object.assign({}, p); })
+        .sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+    },
     addPrayer: async function (row) {
       var list = readList(K.prayers);
       var full = {
@@ -754,6 +778,7 @@
     checks: function (weekStart, weekEnd) { return impl.checks(weekStart, weekEnd); },
     saveCheck: function (row) { return impl.saveCheck(row); },
     prayers: function (limit, kind) { return impl.prayers(limit, kind); },
+    prayersWeek: function (weekStart, weekEnd) { return impl.prayersWeek(weekStart, weekEnd); },
     addPrayer: function (row) { return impl.addPrayer(row); },
     updatePrayer: function (id, body) { return impl.updatePrayer(id, body); },
     deletePrayer: function (id) { return impl.deletePrayer(id); },

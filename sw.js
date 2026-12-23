@@ -7,7 +7,7 @@
    없을 때만 캐시로 대신한다.
    ========================================================================== */
 
-var VERSION = 'cell-qt-v41';
+var VERSION = 'cell-qt-v42';
 var SHELL = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ var SHELL = [
   './js/prayer.js',
   './js/meeting.js',
   './js/attendance.js',
+  './js/leader.js',
   './js/app.js',
   './icons/icon-192.png',
   './icons/apple-touch-icon-180.png',

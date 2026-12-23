@@ -44,7 +44,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="styles.css?v=20261221-25">
+<link rel="stylesheet" href="styles.css?v=20261224-01">
 </head>
 <body>
 
@@ -113,8 +113,12 @@
         <span class="who-name" id="whoName">이름 고르기</span>
         <span class="caret" aria-hidden="true">▾</span>
       </button>
+      <button class="leader-toggle" id="leaderToggle" type="button" aria-pressed="false" aria-label="구역장 모드 켜기">구역장 모드</button>
     </div>
   </header>
+
+  <!-- 구역장 모드(태블릿 가로) 왼쪽 세로 사이드바 — leader.js 가 채웁니다 -->
+  <aside class="leader-sidebar hidden" id="leaderSidebar" aria-label="구역장 모드 메뉴"></aside>
 
   <main>
     <section class="pane" id="pane-qt" aria-label="오늘의 큐티"></section>
@@ -196,19 +200,20 @@
   <p style="padding:20px">이 앱은 자바스크립트가 필요합니다. 브라우저 설정에서 자바스크립트를 켜 주세요.</p>
 </noscript>
 
-<script src="js/config.js?v=20261221-25"></script>
-<script src="js/util.js?v=20261221-25"></script>
-<script src="js/lock.js?v=20261221-25"></script>
-<script src="js/db.js?v=20261221-25"></script>
-<script src="js/audio.js?v=20261221-25"></script>
-<script src="js/qt.js?v=20261221-25"></script>
-<script src="js/bible.js?v=20261221-25"></script>
-<script src="js/community.js?v=20261221-25"></script>
-<script src="js/feed.js?v=20261221-25"></script>
-<script src="js/prayer.js?v=20261221-25"></script>
-<script src="js/meeting.js?v=20261221-25"></script>
-<script src="js/attendance.js?v=20261221-25"></script>
-<script src="js/app.js?v=20261221-25"></script>
-<script src="js/ptr.js?v=20261221-25"></script>
+<script src="js/config.js?v=20261224-01"></script>
+<script src="js/util.js?v=20261224-01"></script>
+<script src="js/lock.js?v=20261224-01"></script>
+<script src="js/db.js?v=20261224-01"></script>
+<script src="js/audio.js?v=20261224-01"></script>
+<script src="js/qt.js?v=20261224-01"></script>
+<script src="js/bible.js?v=20261224-01"></script>
+<script src="js/community.js?v=20261224-01"></script>
+<script src="js/feed.js?v=20261224-01"></script>
+<script src="js/prayer.js?v=20261224-01"></script>
+<script src="js/meeting.js?v=20261224-01"></script>
+<script src="js/attendance.js?v=20261224-01"></script>
+<script src="js/leader.js?v=20261224-01"></script>
+<script src="js/app.js?v=20261224-01"></script>
+<script src="js/ptr.js?v=20261224-01"></script>
 </body>
 </html>
