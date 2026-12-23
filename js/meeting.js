@@ -946,6 +946,12 @@
       html:
         (isLeader() ? '<p class="tiny faint" style="margin:0 0 10px">' + CQ.esc(CQ.weekRangeLabel(wk)) +
           ' (' + CQ.esc(leaderWeekName(wk)) + ') 구역 모임 자료</p>' : '') +
+        '<div class="field" id="edPhotosField"><label>구역공과 사진</label><div id="edPhotos"></div>' +
+          '<div class="row wrap" style="gap:6px;margin-top:6px">' +
+            '<button class="btn btn-sm" id="edPhotoAdd" type="button">＋ 구역공과 사진 추가</button>' +
+            '<input class="sheet-input" type="file" accept="image/*" multiple id="edPhotoInput" aria-label="구역공과 사진 선택">' +
+            '<span class="tiny faint" id="edPhotoNote">여러 장을 한 번에 고를 수 있어요 · 최대 ' + PHOTO_MAX + '장</span>' +
+          '</div></div>' +
         '<div class="field"><label for="edTitle">말씀 제목</label>' +
           '<input id="edTitle" maxlength="80" placeholder="예: 마음보다 크신 사랑" value="' + CQ.esc(m.title || '') + '"></div>' +
         '<div class="field"><label for="edRef">본문</label>' +
@@ -956,12 +962,6 @@
           '<button class="btn btn-sm" id="edAddQ" type="button" style="margin-top:6px">＋ 질문 추가</button></div>' +
         '<div class="field"><label>찬양</label><div id="edSongs"></div>' +
           '<button class="btn btn-sm" id="edAddSong" type="button">＋ 곡 추가</button></div>' +
-        '<div class="field"><label>구역공과 사진</label><div id="edPhotos"></div>' +
-          '<div class="row wrap" style="gap:6px;margin-top:6px">' +
-            '<button class="btn btn-sm" id="edPhotoAdd" type="button">＋ 구역공과 사진 추가</button>' +
-            '<input class="sheet-input" type="file" accept="image/*" multiple id="edPhotoInput" aria-label="구역공과 사진 선택">' +
-            '<span class="tiny faint" id="edPhotoNote">여러 장을 한 번에 고를 수 있어요 · 최대 ' + PHOTO_MAX + '장</span>' +
-          '</div></div>' +
         '<div class="row" style="gap:8px;margin-top:16px">' +
           '<button class="btn btn-block" id="edCancel" type="button">취소</button>' +
           '<button class="btn btn-primary btn-block" id="edSave" type="button">저장</button>' +
